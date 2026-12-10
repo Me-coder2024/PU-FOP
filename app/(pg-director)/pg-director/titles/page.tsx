@@ -1,2 +1,5 @@
-import ResearchProgress from '@/components/progress/ResearchProgress';
-export default function TitlesPage() { return <ResearchProgress titlesOnly />; }
+import TitleBrowserClient from '@/components/titles/TitleBrowserClient';
+
+export default function PgDirectorTitlesPage() {
+  return <TitleBrowserClient />;
+}
