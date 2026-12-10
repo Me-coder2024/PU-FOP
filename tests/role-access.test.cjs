@@ -24,6 +24,8 @@ test('revoking active role falls back to a remaining assigned role and scope',as
 });
 test('Dean cannot grant super admin; HOD cannot grant leadership or revoke out-of-scope roles',async()=>{
  const dean=grantRoute();assert.equal((await dean.POST(request({action:'create',email:'person@test.edu',role:'super_admin'}))).status,400);
+ assert.equal((await dean.POST(request({action:'create',email:'student@gmail.com',role:'student'}))).status,400);
+ assert.equal((await dean.POST(request({action:'create',email:'guide@gmail.com',role:'guide'}))).status,200);
  const hod=grantRoute('hod');assert.equal((await hod.POST(request({action:'create',email:'person@test.edu',role:'dean'}))).status,400);assert.equal((await hod.POST(request({action:'revoke',grantId:'pg-grant'}))).status,403);
  hod.rows.role_grants[0].department_id='other';assert.equal((await hod.POST(request({action:'revoke',grantId:'guide-grant'}))).status,403);
 });

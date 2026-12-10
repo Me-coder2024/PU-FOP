@@ -111,6 +111,9 @@ export default function SubmitTitlePage() {
 
   // Department-based dynamic form state
   const [departmentName, setDepartmentName] = useState<string | null>(null);
+  const [guides, setGuides] = useState<{ id: string; full_name: string | null; email: string }[]>([]);
+  const [selectedGuideId, setSelectedGuideId] = useState('');
+  const [hasPriorSubmission, setHasPriorSubmission] = useState(false);
   const [dynamicFormData, setDynamicFormData] = useState<Record<string, unknown>>({});
   const isLegacy = isLegacyFormDepartment(departmentName);
   const isDynamic = isDynamicFormDepartment(departmentName);
@@ -207,17 +210,41 @@ export default function SubmitTitlePage() {
           }
         }
 
-        const { data: winData } = await supabase.rpc('is_submission_open', {
-          p_institute_id: profile.institute_id || undefined,
-        });
-        setWindowOpen(!!winData);
+        // Load all guides belonging to the student's institute (department does not matter)
+        if (profile.institute_id) {
+          try {
+            const gRes = await fetch(`/api/guides?institute_id=${encodeURIComponent(profile.institute_id)}`);
+            if (gRes.ok) {
+              const gJson = await gRes.json();
+              setGuides(gJson.guides || []);
+            }
+          } catch (gErr) {
+            console.error('Failed to load guides for institute', gErr);
+          }
+        }
 
-        const { data: subData } = await supabase
-          .from('submissions')
-          .select('*')
-          .eq('student_id', profile.id)
-          .not('status', 'in', '("guide_rejected","hod_rejected")')
-          .maybeSingle();
+        const [{ data: winData }, { data: anySubData }, { data: subData }] = await Promise.all([
+          supabase.rpc('is_submission_open', {
+            p_institute_id: profile.institute_id || undefined,
+          }),
+          supabase
+            .from('submissions')
+            .select('id, guide_id')
+            .eq('student_id', profile.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('submissions')
+            .select('*')
+            .eq('student_id', profile.id)
+            .not('status', 'in', '("guide_rejected","hod_rejected")')
+            .maybeSingle(),
+        ]);
+        setWindowOpen(!!winData);
+        setHasPriorSubmission(!!anySubData);
+        const initialGuideId = profile.guide_id || anySubData?.guide_id || '';
+        if (initialGuideId) setSelectedGuideId(initialGuideId);
 
         if (subData) {
           setExistingSubmission(subData as SubmissionRow);
@@ -399,6 +426,11 @@ export default function SubmitTitlePage() {
     }
 
     if (!profile) return;
+    const effectiveGuideId = profile.guide_id || selectedGuideId;
+    if (!effectiveGuideId) {
+      setError('Please select a research guide from your institute before submitting.');
+      return;
+    }
 
     setSubmitting(true);
 
@@ -469,8 +501,14 @@ export default function SubmitTitlePage() {
     }
 
     try {
-      await titleAction({ action: 'student_submit', submissionId: isEditMode ? existingSubmission?.id : undefined,
-        title: finalTitle, description: finalNovelty, criteria_details: criteriaDetails });
+      await titleAction({
+        action: 'student_submit',
+        submissionId: isEditMode ? existingSubmission?.id : undefined,
+        guideId: isGuideLocked ? undefined : selectedGuideId,
+        title: finalTitle,
+        description: finalNovelty,
+        criteria_details: criteriaDetails,
+      });
 
       setSuccess(true);
       setTimeout(() => {
@@ -500,9 +538,11 @@ export default function SubmitTitlePage() {
     ? effectiveTitle.length > 10 && effectiveDrugName.trim()
     : false;
 
-  const canSubmitLegacy = !!validationResult?.canSubmit && !submitting && (windowOpen || !!isEditMode);
-  const canSubmitQAPA = !!validationResult?.canSubmit && !submitting && (windowOpen || !!isEditMode);
-  const canSubmitOtherDynamic = effectiveTitle.length > 10 && effectiveNovelty.length > 10 && !submitting && (windowOpen || !!isEditMode);
+  const isGuideLocked = Boolean(profile?.guide_id || hasPriorSubmission);
+  const hasSelectedGuide = Boolean(profile?.guide_id || selectedGuideId);
+  const canSubmitLegacy = hasSelectedGuide && !!validationResult?.canSubmit && !submitting && (windowOpen || !!isEditMode);
+  const canSubmitQAPA = hasSelectedGuide && !!validationResult?.canSubmit && !submitting && (windowOpen || !!isEditMode);
+  const canSubmitOtherDynamic = hasSelectedGuide && effectiveTitle.length > 10 && effectiveNovelty.length > 10 && !submitting && (windowOpen || !!isEditMode);
   const canSubmit = isLegacy ? canSubmitLegacy : isQAPA ? canSubmitQAPA : isDynamic ? canSubmitOtherDynamic : false;
 
   if (loading) {
@@ -625,6 +665,56 @@ export default function SubmitTitlePage() {
                 {isComingSoon && (
                   <span className="text-[9px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full" style={poppinsFont}>Coming Soon</span>
                 )}
+              </div>
+            )}
+
+            {!isComingSoon && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="submission-guide" className="text-[11px] font-black text-slate-700 uppercase tracking-widest block" style={authorFont}>
+                    Research Guide (Institute) <span className="text-red-500">*</span>
+                  </label>
+                  {isGuideLocked && (
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full" style={poppinsFont}>
+                      Locked
+                    </span>
+                  )}
+                </div>
+
+                {isGuideLocked ? (
+                  <div className="px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-700" style={authorFont}>
+                    {(() => {
+                      const assigned = guides.find((g) => g.id === (profile?.guide_id || selectedGuideId));
+                      return assigned
+                        ? `${assigned.full_name || assigned.email}${assigned.full_name ? ` (${assigned.email})` : ''}`
+                        : 'Assigned Guide (Locked)';
+                    })()}
+                  </div>
+                ) : (
+                  <select
+                    id="submission-guide"
+                    value={selectedGuideId}
+                    onChange={(e) => setSelectedGuideId(e.target.value)}
+                    required
+                    className="w-full px-4 py-3.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/20 focus:border-[#4361EE] transition-all"
+                    style={authorFont}
+                  >
+                    <option value="">
+                      {guides.length === 0 ? 'No guides available in your institute yet' : 'Select your research guide'}
+                    </option>
+                    {guides.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.full_name ? `${g.full_name} (${g.email})` : g.email}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <p className="text-[11px] text-slate-500" style={authorFont}>
+                  {isGuideLocked
+                    ? 'Guide selection is locked once a title has been submitted and cannot be changed even if edit access is granted.'
+                    : 'Choose any guide from your institute. Guide selection is mandatory and cannot be changed after you submit.'}
+                </p>
               </div>
             )}
 
@@ -1308,13 +1398,15 @@ export default function SubmitTitlePage() {
                   <>
                     <Icon icon="solar:info-circle-bold" className="w-4 h-4 text-white/70 flex-shrink-0" />
                     <p className="text-xs text-white/70 font-medium truncate" style={authorFont}>
-                      {!effectiveTitle
-                        ? 'Please enter dissertation title'
-                        : effectiveTitle.length <= 10
-                          ? 'Title must be more than 10 characters'
-                          : !effectiveNovelty
-                            ? 'Please provide statement of novelty'
-                            : 'Please complete all required fields'}
+                      {!hasSelectedGuide
+                        ? 'Please select a research guide'
+                        : !effectiveTitle
+                          ? 'Please enter dissertation title'
+                          : effectiveTitle.length <= 10
+                            ? 'Title must be more than 10 characters'
+                            : !effectiveNovelty
+                              ? 'Please provide statement of novelty'
+                              : 'Please complete all required fields'}
                     </p>
                   </>
                 )}

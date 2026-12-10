@@ -80,20 +80,44 @@ export async function POST(request: Request) {
       targetUserEmail = adminUser?.user?.email || '';
     }
 
-    const { data: existing } = await supabaseAdmin.from('profiles').select('role,university_id').eq('id',targetUserId).single();
+    const { data: existing } = await supabaseAdmin.from('profiles').select('role,university_id,email').eq('id',targetUserId).single();
     if (!existing || existing.role !== 'student' || existing.university_id) return NextResponse.json({ error: 'Onboarding is already complete or is not available for this role.' }, { status: 403 });
-    const { data: department } = await supabaseAdmin.from('departments').select('id').eq('id',departmentId).eq('institute_id',instituteId).single();
-    const { data: guide } = await supabaseAdmin.rpc('is_assigned_guide',{p_guide:guideId,p_institute:instituteId,p_department:departmentId});
-    if (!department || !guide) return NextResponse.json({ error: 'Select a department and guide within your institute.' }, { status: 400 });
 
-    // Build the upsert payload
+    const lookupEmail = (existing.email || targetUserEmail || '').trim().toLowerCase();
+    const { data: rosterEntry } = await supabaseAdmin
+      .from('student_roster')
+      .select('enrollment_number, full_name, institute_id, department_id')
+      .eq('email', lookupEmail)
+      .maybeSingle();
+
+    if (!rosterEntry || !rosterEntry.institute_id || !rosterEntry.department_id) {
+      return NextResponse.json(
+        { error: 'Student self-registration is disabled. Ask the PG Director to upload your details.' },
+        { status: 403 }
+      );
+    }
+
+    const { data: department } = await supabaseAdmin
+      .from('departments')
+      .select('id')
+      .eq('id', rosterEntry.department_id)
+      .eq('institute_id', rosterEntry.institute_id)
+      .single();
+    const { data: guide } = await supabaseAdmin.rpc('is_assigned_guide', {
+      p_guide: guideId,
+      p_institute: rosterEntry.institute_id,
+      p_department: rosterEntry.department_id,
+    });
+    if (!department || !guide) return NextResponse.json({ error: 'Select a guide within your institute.' }, { status: 400 });
+
+    // Lock student academic identity strictly to PG Director's roster.
     const updatePayload = {
       id: targetUserId,
       email: targetUserEmail,
-      full_name: fullName.trim(),
-      university_id: universityId.trim(),
-      institute_id: instituteId,
-      department_id: departmentId,
+      full_name: rosterEntry.full_name || fullName.trim(),
+      university_id: rosterEntry.enrollment_number,
+      institute_id: rosterEntry.institute_id,
+      department_id: rosterEntry.department_id,
       updated_at: new Date().toISOString(),
     };
 

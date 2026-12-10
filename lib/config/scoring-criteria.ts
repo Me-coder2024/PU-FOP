@@ -155,25 +155,16 @@ export const SCORING_CRITERIA = {
 };
 
 // Aliases for Level 3 criteria
-SCORING_CRITERIA.level3_by_department['INDUSTRIAL PHARMACY'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICS'];
-SCORING_CRITERIA.level3_by_department['INDUSTRIAL PHARMACEUTICS'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICS'];
-SCORING_CRITERIA.level3_by_department['TECHNO PHARMACY'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICS'];
-SCORING_CRITERIA.level3_by_department['TECHNO - TECHNOLOGY'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICS'];
 SCORING_CRITERIA.level3_by_department['PHARMACEUTICAL TECHNOLOGY'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICS'];
 SCORING_CRITERIA.level3_by_department['CHEMISTRY'] = SCORING_CRITERIA.level3_by_department['PHARMACEUTICAL CHEMISTRY'];
 SCORING_CRITERIA.level3_by_department['PHARMACEUTICAL ANALYSIS'] = SCORING_CRITERIA.level3_by_department['QUALITY ASSURANCE'];
 
 /**
  * Category A: Departments that use the OLD flat form + OLD alignment scoring.
- * Pharmaceutics, Industry Pharmaceutics, Techno
+ * Pharmaceutics and Pharmaceutical Technology
  */
 export const LEGACY_FORM_DEPARTMENTS = [
   'PHARMACEUTICS',
-  'INDUSTRIAL PHARMACY',
-  'INDUSTRIAL PHARMACEUTICS',
-  'TECHNO PHARMACY',
-  'TECHNO',
-  'TECHNO - TECHNOLOGY',
   'PHARMACEUTICAL TECHNOLOGY',
 ];
 
@@ -196,7 +187,7 @@ export const DYNAMIC_FORM_DEPARTMENTS = [
  * Check if a department belongs to Category A (Legacy flat form).
  */
 export function isLegacyFormDepartment(departmentName: string | null | undefined): boolean {
-  return ['PHARMACEUTICS', 'INDUSTRIAL PHARMACY', 'TECHNO PHARMACY'].includes(resolveDepartment(departmentName) || '');
+  return ['PHARMACEUTICS', 'PHARMACEUTICAL TECHNOLOGY'].includes(resolveDepartment(departmentName) || '');
 }
 
 /**

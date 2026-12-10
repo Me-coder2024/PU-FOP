@@ -154,17 +154,16 @@ export default function LoginPage() {
               </button>
             )}
 
-            {/* Info cards */}
             <div className="space-y-3">
               <div className="bg-[#1E3A8A]/5 border border-[#1E3A8A]/10 rounded-xl p-4 text-center">
                 <p className="text-[#1E3A8A] font-semibold text-xs leading-relaxed">
-                  Use your <span className="font-black">@paruluniversity.ac.in</span> email to access the portal.
+                  Students must use their <span className="font-black">@paruluniversity.ac.in</span> email. Staff may sign in with their approved Google account.
                 </p>
               </div>
               <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-600 flex-shrink-0" />
                 <p className="text-amber-700 font-medium text-[10px] leading-relaxed">
-                  Only university Google accounts are authorized. Other domains will be denied access.
+                  Only roster-authorized students and Dean-approved staff role grants are permitted.
                 </p>
               </div>
             </div>

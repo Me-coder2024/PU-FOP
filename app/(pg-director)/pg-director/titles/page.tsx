@@ -1,5 +1,5 @@
-import TitleBrowserClient from '@/components/titles/TitleBrowserClient';
+import PgDirectorTitleBrowser from '@/components/titles/PgDirectorTitleBrowser';
 
 export default function PgDirectorTitlesPage() {
-  return <TitleBrowserClient />;
+  return <PgDirectorTitleBrowser />;
 }

@@ -18,6 +18,49 @@ export async function POST(request: Request) {
     if (!profile) return Response.json({ error: 'Profile required.' }, { status: 403 });
     let details: Record<string, unknown> = {};
     if (body.action === 'student_submit') {
+      if (profile.role !== 'student') return Response.json({ error: 'Student role required.' }, { status: 403 });
+      if (!profile.institute_id || !profile.department_id) {
+        return Response.json({ error: 'Your institute and department are not assigned yet. Contact the PG Director.' }, { status: 400 });
+      }
+      const { data: priorSub } = await admin
+        .from('submissions')
+        .select('id, guide_id')
+        .eq('student_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const lockedGuideId = profile.guide_id || priorSub?.guide_id || null;
+      const requestedGuideId = typeof body.guideId === 'string' ? body.guideId.trim() : '';
+
+      if (lockedGuideId) {
+        if (requestedGuideId && requestedGuideId !== lockedGuideId) {
+          return Response.json({ error: 'Guide selection cannot be changed after submission.' }, { status: 403 });
+        }
+        if (!profile.guide_id) {
+          await admin.from('profiles').update({ guide_id: lockedGuideId }).eq('id', user.id);
+        }
+      } else {
+        if (!requestedGuideId) {
+          return Response.json({ error: 'Please select a research guide from your institute before submitting.' }, { status: 400 });
+        }
+        const { data: validGuide } = await admin.rpc('is_assigned_guide', {
+          p_guide: requestedGuideId,
+          p_institute: profile.institute_id,
+          p_department: profile.department_id,
+        });
+        if (!validGuide) {
+          return Response.json({ error: 'Selected guide does not belong to your institute.' }, { status: 400 });
+        }
+        const { error: guideUpdateErr } = await admin
+          .from('profiles')
+          .update({ guide_id: requestedGuideId })
+          .eq('id', user.id);
+        if (guideUpdateErr) {
+          return Response.json({ error: 'Unable to save selected guide.' }, { status: 500 });
+        }
+      }
+
       const { data: department } = await admin.from('departments').select('name').eq('id',profile.department_id || '').single();
       const key = resolveDepartment(department?.name);
       if (!key) return Response.json({ error: 'Department is not enabled.' }, { status: 403 });

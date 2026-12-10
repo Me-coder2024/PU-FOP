@@ -359,9 +359,8 @@ export const DEPARTMENT_SCHEMAS: Record<string, SectionDef[]> = {
       ],
     },
   ],
-  // Industrial Pharmacy and Techno Pharmacy share the same form schema as Pharmaceutics
-  'INDUSTRIAL PHARMACY': [], // populated below via alias
-  'TECHNO PHARMACY': [],     // populated below via alias
+  // Pharmaceutical Technology shares the same form schema as Pharmaceutics
+  'PHARMACEUTICAL TECHNOLOGY': [], // populated below via alias
   'QUALITY ASSURANCE': [
     {
       title: 'Product Info',
@@ -1266,9 +1265,8 @@ export const GENERIC_SCHEMA: SectionDef[] = [
   },
 ];
 
-// Alias: Industrial Pharmacy and Techno Pharmacy use the same schema as Pharmaceutics
-DEPARTMENT_SCHEMAS['INDUSTRIAL PHARMACY'] = DEPARTMENT_SCHEMAS['PHARMACEUTICS'];
-DEPARTMENT_SCHEMAS['TECHNO PHARMACY'] = DEPARTMENT_SCHEMAS['PHARMACEUTICS'];
+// Alias: Pharmaceutical Technology uses the same schema as Pharmaceutics
+DEPARTMENT_SCHEMAS['PHARMACEUTICAL TECHNOLOGY'] = DEPARTMENT_SCHEMAS['PHARMACEUTICS'];
 
 // Alias: Quality Assurance and Pharmaceutical Analysis share the exact same schema
 DEPARTMENT_SCHEMAS['PHARMACEUTICAL ANALYSIS'] = DEPARTMENT_SCHEMAS['QUALITY ASSURANCE'];

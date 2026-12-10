@@ -37,6 +37,13 @@ export async function POST(req: Request) {
       }
 
       const trimmedEmail = email.trim().toLowerCase();
+      const allowedDomain = (process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN || 'paruluniversity.ac.in').toLowerCase();
+      if (role === 'student' && !trimmedEmail.endsWith('@' + allowedDomain)) {
+        return NextResponse.json(
+          { error: `Student accounts must use an @${allowedDomain} email.` },
+          { status: 400 }
+        );
+      }
 
       if (isHod) {
         const {data: target} = await supabase.from('profiles').select('id').eq('email',trimmedEmail).eq('institute_id',institute_id).eq('department_id',department_id).maybeSingle();

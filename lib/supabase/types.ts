@@ -84,6 +84,18 @@ export type RoleGrantRow = {
   created_at: string;
 };
 
+export type StudentRosterRow = {
+  id: string;
+  enrollment_number: string;
+  email: string;
+  full_name: string;
+  institute_id: string | null;
+  department_id: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type SubmissionWindowRow = {
   id: string;
   institute_id: string | null;
@@ -256,6 +268,27 @@ export interface Database {
           },
           {
             foreignKeyName: "role_grants_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      student_roster: {
+        Row: StudentRosterRow;
+        Insert: Partial<StudentRosterRow> & { enrollment_number: string; email: string; full_name: string };
+        Update: Partial<StudentRosterRow>;
+        Relationships: [
+          {
+            foreignKeyName: "student_roster_institute_id_fkey";
+            columns: ["institute_id"];
+            isOneToOne: false;
+            referencedRelation: "institutes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "student_roster_department_id_fkey";
             columns: ["department_id"];
             isOneToOne: false;
             referencedRelation: "departments";
