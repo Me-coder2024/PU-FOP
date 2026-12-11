@@ -264,3 +264,31 @@ export function downloadXlsx({ filename, sheetName, headers, rows }: XlsxExportO
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Shows the filtered roster Excel download only when institute and/or status filters are active
+ * and no department filter is selected.
+ */
+export function shouldShowFilteredRosterExport({
+  instFilter,
+  deptFilter,
+  statusFilter,
+}: {
+  instFilter: string;
+  deptFilter: string;
+  statusFilter: string;
+}): boolean {
+  return (instFilter !== 'all' || statusFilter !== 'all') && deptFilter === 'all';
+}
+
+/**
+ * Formats filtered Title Browser student rows into the two-column roster export shape.
+ */
+export function buildFilteredRosterExportRows(
+  entries: ReadonlyArray<{ enrollmentNumber?: string | null; studentName?: string | null }>
+): { headers: string[]; rows: string[][] } {
+  return {
+    headers: ['Enrollment Number', 'Name of Student'],
+    rows: entries.map((entry) => [entry.enrollmentNumber || '', entry.studentName || '']),
+  };
+}

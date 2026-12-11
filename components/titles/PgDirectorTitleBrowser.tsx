@@ -7,7 +7,11 @@ import type { MergedTitleBrowserEntry } from '@/lib/utils/pg-director-roster';
 import { Icon } from '@iconify/react';
 import { Loader2, Search, Filter, Download, Upload, FileSpreadsheet, Pencil, Trash2, X, AlertCircle } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
-import { downloadXlsx } from '@/lib/utils/xlsx-export';
+import {
+  downloadXlsx,
+  shouldShowFilteredRosterExport,
+  buildFilteredRosterExportRows,
+} from '@/lib/utils/xlsx-export';
 import { isRemovedDepartmentName } from '@/lib/config/departments';
 
 const authorFont: React.CSSProperties = { fontFamily: "'Author', sans-serif" };
@@ -358,6 +362,29 @@ export default function PgDirectorTitleBrowser() {
     success(`Exported ${entries.length} entries to Excel.`, 'Export Complete');
   };
 
+  const showFilteredExport = shouldShowFilteredRosterExport({
+    instFilter,
+    deptFilter,
+    statusFilter,
+  });
+
+  const handleDownloadFilteredExcel = () => {
+    if (filtered.length === 0) {
+      warning('No filtered student entries available to export.', 'Nothing to Export');
+      return;
+    }
+
+    const { headers, rows } = buildFilteredRosterExportRows(filtered);
+    downloadXlsx({
+      filename: `filtered-student-entries-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: 'Filtered Students',
+      headers,
+      rows,
+    });
+
+    success(`Exported ${filtered.length} filtered entries to Excel.`, 'Export Complete');
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
@@ -428,6 +455,19 @@ export default function PgDirectorTitleBrowser() {
             <Download className="w-4 h-4" />
             Export Excel
           </button>
+
+          {showFilteredExport && (
+            <button
+              type="button"
+              onClick={handleDownloadFilteredExcel}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-slate-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              style={authorFont}
+            >
+              <Download className="w-4 h-4" />
+              Download Filtered Excel
+            </button>
+          )}
         </div>
       </div>
 

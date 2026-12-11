@@ -287,3 +287,61 @@ test('exceljs student roster workbook is free-to-type without dropdowns and pars
   );
   assert.equal(tplWs.getColumn(1).numFmt, '@');
 });
+
+test('filtered Excel export shows only for institute/status filters (not department) and exports Enrollment Number + Name of Student only', async () => {
+  const {
+    shouldShowFilteredRosterExport,
+    buildFilteredRosterExportRows,
+    buildXlsxBytes,
+  } = loadTs('lib/utils/xlsx-export.ts');
+
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'all', deptFilter: 'all', statusFilter: 'all' }),
+    false
+  );
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'inst-1', deptFilter: 'all', statusFilter: 'all' }),
+    true
+  );
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'all', deptFilter: 'all', statusFilter: 'not_submitted' }),
+    true
+  );
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'inst-1', deptFilter: 'all', statusFilter: 'finalized' }),
+    true
+  );
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'inst-1', deptFilter: 'dept-1', statusFilter: 'all' }),
+    false
+  );
+  assert.equal(
+    shouldShowFilteredRosterExport({ instFilter: 'inst-1', deptFilter: 'dept-1', statusFilter: 'submitted' }),
+    false
+  );
+
+  const { headers, rows } = buildFilteredRosterExportRows([
+    { enrollmentNumber: '2508212110001', studentName: 'AMAN MISHRA' },
+    { enrollmentNumber: '2508212110002', studentName: 'ANUSHKA HALDAR' },
+  ]);
+  assert.deepEqual(headers, ['Enrollment Number', 'Name of Student']);
+  assert.deepEqual(rows, [
+    ['2508212110001', 'AMAN MISHRA'],
+    ['2508212110002', 'ANUSHKA HALDAR'],
+  ]);
+
+  const bytes = buildXlsxBytes({ sheetName: 'Filtered Students', headers, rows });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(bytes));
+  const ws = wb.getWorksheet('Filtered Students');
+  assert.ok(ws);
+  assert.equal(ws.rowCount, 3);
+  assert.deepEqual(
+    [1, 2, 3].map((c) => ws.getRow(1).getCell(c).value ?? null),
+    ['Enrollment Number', 'Name of Student', null]
+  );
+  assert.equal(ws.getRow(2).getCell(1).value, '2508212110001');
+  assert.equal(ws.getRow(2).getCell(2).value, 'AMAN MISHRA');
+  assert.equal(ws.getRow(3).getCell(1).value, '2508212110002');
+  assert.equal(ws.getRow(3).getCell(2).value, 'ANUSHKA HALDAR');
+});
