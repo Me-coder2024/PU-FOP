@@ -392,7 +392,6 @@ export interface Database {
           p_actor: string;
           p_roster_ids?: string[] | null;
           p_profile_ids?: string[] | null;
-          p_delete_all?: boolean;
         };
         Returns: string[];
       };

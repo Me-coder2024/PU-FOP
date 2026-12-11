@@ -209,12 +209,11 @@ export async function DELETE(req: Request) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const deleteAll = body.deleteAll === true;
     const rosterId = typeof body.rosterId === 'string' && body.rosterId ? body.rosterId : null;
     const profileId = typeof body.profileId === 'string' && body.profileId ? body.profileId : null;
 
-    if (!deleteAll && !rosterId && !profileId) {
-      return NextResponse.json({ error: 'Specify a student entry or deleteAll.' }, { status: 400 });
+    if (!rosterId && !profileId) {
+      return NextResponse.json({ error: 'Student identifier is required.' }, { status: 400 });
     }
 
     const admin = createServiceClient();
@@ -224,7 +223,6 @@ export async function DELETE(req: Request) {
       p_actor: access.user.id,
       p_roster_ids: rosterId ? [rosterId] : null,
       p_profile_ids: profileId ? [profileId] : null,
-      p_delete_all: deleteAll,
     });
 
     if (rpcErr) {
@@ -236,7 +234,6 @@ export async function DELETE(req: Request) {
         actorId: access.user.id,
         rosterId,
         profileId,
-        deleteAll,
       });
     } else {
       deletedProfileIds = rpcDeleted || [];

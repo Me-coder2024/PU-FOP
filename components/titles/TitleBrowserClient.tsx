@@ -404,9 +404,16 @@ export default function TitleBrowserClient() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((sub) => (
+          {filtered.map((sub, idx) => (
             <div key={sub.id} className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-slate-300 transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div className="min-w-0 flex-1">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                <span
+                  className="min-w-[1.75rem] h-7 px-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5 tabular-nums"
+                  style={poppinsFont}
+                >
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 flex-1">
                 {editingId === sub.id ? (
                   <div className="flex items-center gap-2">
                     <input
@@ -447,6 +454,7 @@ export default function TitleBrowserClient() {
                       • {new Date(sub.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                     </span>
                   )}
+                </div>
                 </div>
               </div>
 

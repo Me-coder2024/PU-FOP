@@ -1,4 +1,4 @@
--- Atomic student deletion RPC for PG Director / Super Admin (individual or full roster reset).
+-- Atomic individual student deletion RPC for PG Director / Super Admin.
 -- Cleans up student submissions, research milestones, early research requests, RPMS projects,
 -- drug requests, notifications, student_roster rows, and student profiles without touching staff.
 BEGIN;
@@ -6,8 +6,7 @@ BEGIN;
 CREATE OR REPLACE FUNCTION public.pg_director_delete_students(
   p_actor uuid,
   p_roster_ids uuid[] DEFAULT NULL,
-  p_profile_ids uuid[] DEFAULT NULL,
-  p_delete_all boolean DEFAULT false
+  p_profile_ids uuid[] DEFAULT NULL
 )
 RETURNS uuid[]
 LANGUAGE plpgsql
@@ -29,55 +28,48 @@ BEGIN
     RAISE EXCEPTION 'PG Director or Super Admin access required';
   END IF;
 
-  IF p_delete_all THEN
-    SELECT coalesce(array_agg(id), ARRAY[]::uuid[]) INTO target_roster FROM public.student_roster;
+  IF p_roster_ids IS NOT NULL AND cardinality(p_roster_ids) > 0 THEN
+    SELECT coalesce(array_agg(id), ARRAY[]::uuid[]) INTO target_roster
+    FROM public.student_roster
+    WHERE id = ANY(p_roster_ids);
+  END IF;
+
+  IF p_profile_ids IS NOT NULL AND cardinality(p_profile_ids) > 0 THEN
     SELECT coalesce(array_agg(id), ARRAY[]::uuid[]) INTO target_profiles
     FROM public.profiles
-    WHERE role = 'student' AND id <> p_actor;
-  ELSE
-    IF p_roster_ids IS NOT NULL AND cardinality(p_roster_ids) > 0 THEN
-      SELECT coalesce(array_agg(id), ARRAY[]::uuid[]) INTO target_roster
-      FROM public.student_roster
-      WHERE id = ANY(p_roster_ids);
-    END IF;
+    WHERE id = ANY(p_profile_ids) AND role = 'student' AND id <> p_actor;
+  END IF;
 
-    IF p_profile_ids IS NOT NULL AND cardinality(p_profile_ids) > 0 THEN
-      SELECT coalesce(array_agg(id), ARRAY[]::uuid[]) INTO target_profiles
-      FROM public.profiles
-      WHERE id = ANY(p_profile_ids) AND role = 'student' AND id <> p_actor;
-    END IF;
+  -- Also catch matching student profiles by email/university_id from any targeted roster rows
+  IF cardinality(target_roster) > 0 THEN
+    SELECT coalesce(array_agg(DISTINCT id), ARRAY[]::uuid[]) INTO target_profiles
+    FROM (
+      SELECT unnest(target_profiles) AS id
+      UNION
+      SELECT p.id
+      FROM public.profiles p
+      JOIN public.student_roster r ON r.id = ANY(target_roster)
+      WHERE p.role = 'student'
+        AND p.id <> p_actor
+        AND (
+          lower(trim(p.email)) = lower(trim(r.email))
+          OR (p.university_id IS NOT NULL AND lower(trim(p.university_id)) = lower(trim(r.enrollment_number)))
+        )
+    ) merged;
+  END IF;
 
-    -- Also catch matching student profiles by email/university_id from any targeted roster rows
-    IF cardinality(target_roster) > 0 THEN
-      SELECT coalesce(array_agg(DISTINCT id), ARRAY[]::uuid[]) INTO target_profiles
-      FROM (
-        SELECT unnest(target_profiles) AS id
-        UNION
-        SELECT p.id
-        FROM public.profiles p
-        JOIN public.student_roster r ON r.id = ANY(target_roster)
-        WHERE p.role = 'student'
-          AND p.id <> p_actor
-          AND (
-            lower(trim(p.email)) = lower(trim(r.email))
-            OR (p.university_id IS NOT NULL AND lower(trim(p.university_id)) = lower(trim(r.enrollment_number)))
-          )
-      ) merged;
-    END IF;
-
-    -- Also catch matching roster rows by email/university_id from any targeted profiles
-    IF cardinality(target_profiles) > 0 THEN
-      SELECT coalesce(array_agg(DISTINCT id), ARRAY[]::uuid[]) INTO target_roster
-      FROM (
-        SELECT unnest(target_roster) AS id
-        UNION
-        SELECT r.id
-        FROM public.student_roster r
-        JOIN public.profiles p ON p.id = ANY(target_profiles)
-        WHERE lower(trim(r.email)) = lower(trim(p.email))
-           OR (p.university_id IS NOT NULL AND lower(trim(r.enrollment_number)) = lower(trim(p.university_id)))
-      ) merged_roster;
-    END IF;
+  -- Also catch matching roster rows by email/university_id from any targeted profiles
+  IF cardinality(target_profiles) > 0 THEN
+    SELECT coalesce(array_agg(DISTINCT id), ARRAY[]::uuid[]) INTO target_roster
+    FROM (
+      SELECT unnest(target_roster) AS id
+      UNION
+      SELECT r.id
+      FROM public.student_roster r
+      JOIN public.profiles p ON p.id = ANY(target_profiles)
+      WHERE lower(trim(r.email)) = lower(trim(p.email))
+         OR (p.university_id IS NOT NULL AND lower(trim(r.enrollment_number)) = lower(trim(p.university_id)))
+    ) merged_roster;
   END IF;
 
   IF cardinality(target_profiles) > 0 THEN
@@ -236,8 +228,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.pg_director_delete_students(uuid, uuid[], uuid[], boolean) FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.pg_director_delete_students(uuid, uuid[], uuid[], boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.pg_director_delete_students(uuid, uuid[], uuid[]) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pg_director_delete_students(uuid, uuid[], uuid[]) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

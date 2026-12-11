@@ -170,16 +170,11 @@ test('student_roster migration backfills registered students, locks profile edit
     ).id;
     await runFile('supabase/migrations/20261211130000_pg_director_delete_students.sql');
 
-    // Individual delete of submitted student + their submission & research_projects
-    await db.query('select pg_director_delete_students($1,$2,$3,$4)', [pgDirector, null, [stuSubmitted], false]);
+    // Individual delete of submitted student + their submission & research_projects (staff untouched)
+    await db.query('select pg_director_delete_students($1,$2,$3)', [pgDirector, null, [stuSubmitted]]);
     assert.equal((await one('select count(*)::int n from profiles where id=$1', [stuSubmitted])).n, 0);
     assert.equal((await one('select count(*)::int n from submissions where id=$1', [subId])).n, 0);
     assert.equal((await one('select count(*)::int n from research_projects where student_id=$1', [stuSubmitted])).n, 0);
-
-    // Delete all remaining students & roster entries without deleting staff
-    await db.query('select pg_director_delete_students($1,$2,$3,$4)', [pgDirector, null, null, true]);
-    assert.equal((await one('select count(*)::int n from student_roster')).n, 0);
-    assert.equal((await one("select count(*)::int n from profiles where role='student'")).n, 0);
     assert.equal((await one('select count(*)::int n from profiles where id in ($1,$2)', [pgDirector, guideSameInstOtherDept])).n, 2);
   } finally {
     await db.close();

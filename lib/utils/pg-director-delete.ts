@@ -48,17 +48,12 @@ export async function deleteStudentsFallback({
   actorId,
   rosterId,
   profileId,
-  deleteAll,
 }: {
   admin: AdminClient;
   actorId: string;
   rosterId: string | null;
   profileId: string | null;
-  deleteAll: boolean;
 }): Promise<string[]> {
-  let targetRosterIds: string[] = [];
-  let targetProfileIds: string[] = [];
-
   const [allRoster, allStudentProfiles] = await Promise.all([
     fetchAllRows<{ id: string; email: string; enrollment_number: string }>((from, to) =>
       admin.from('student_roster').select('id, email, enrollment_number').range(from, to)
@@ -72,53 +67,48 @@ export async function deleteStudentsFallback({
     ),
   ]);
 
-  if (deleteAll) {
-    targetRosterIds = allRoster.map((r) => r.id);
-    targetProfileIds = allStudentProfiles.filter((p) => p.id !== actorId).map((p) => p.id);
-  } else {
-    const rosterSet = new Set<string>();
-    const profileSet = new Set<string>();
-    const emailKeys = new Set<string>();
-    const enrollKeys = new Set<string>();
+  const rosterSet = new Set<string>();
+  const profileSet = new Set<string>();
+  const emailKeys = new Set<string>();
+  const enrollKeys = new Set<string>();
 
-    if (rosterId) {
-      const matchedRoster = allRoster.find((r) => r.id === rosterId);
-      if (matchedRoster) {
-        rosterSet.add(matchedRoster.id);
-        emailKeys.add(matchedRoster.email.trim().toLowerCase());
-        enrollKeys.add(matchedRoster.enrollment_number.trim().toLowerCase());
-      }
+  if (rosterId) {
+    const matchedRoster = allRoster.find((r) => r.id === rosterId);
+    if (matchedRoster) {
+      rosterSet.add(matchedRoster.id);
+      emailKeys.add(matchedRoster.email.trim().toLowerCase());
+      enrollKeys.add(matchedRoster.enrollment_number.trim().toLowerCase());
     }
-
-    if (profileId) {
-      const matchedProfile = allStudentProfiles.find((p) => p.id === profileId && p.id !== actorId);
-      if (matchedProfile) {
-        profileSet.add(matchedProfile.id);
-        if (matchedProfile.email) emailKeys.add(matchedProfile.email.trim().toLowerCase());
-        if (matchedProfile.university_id) enrollKeys.add(matchedProfile.university_id.trim().toLowerCase());
-      }
-    }
-
-    for (const p of allStudentProfiles) {
-      if (p.id === actorId) continue;
-      const pEmail = p.email?.trim().toLowerCase() || '';
-      const pEnroll = p.university_id?.trim().toLowerCase() || '';
-      if ((pEmail && emailKeys.has(pEmail)) || (pEnroll && enrollKeys.has(pEnroll))) {
-        profileSet.add(p.id);
-      }
-    }
-
-    for (const r of allRoster) {
-      const rEmail = r.email.trim().toLowerCase();
-      const rEnroll = r.enrollment_number.trim().toLowerCase();
-      if (emailKeys.has(rEmail) || enrollKeys.has(rEnroll)) {
-        rosterSet.add(r.id);
-      }
-    }
-
-    targetRosterIds = [...rosterSet];
-    targetProfileIds = [...profileSet];
   }
+
+  if (profileId) {
+    const matchedProfile = allStudentProfiles.find((p) => p.id === profileId && p.id !== actorId);
+    if (matchedProfile) {
+      profileSet.add(matchedProfile.id);
+      if (matchedProfile.email) emailKeys.add(matchedProfile.email.trim().toLowerCase());
+      if (matchedProfile.university_id) enrollKeys.add(matchedProfile.university_id.trim().toLowerCase());
+    }
+  }
+
+  for (const p of allStudentProfiles) {
+    if (p.id === actorId) continue;
+    const pEmail = p.email?.trim().toLowerCase() || '';
+    const pEnroll = p.university_id?.trim().toLowerCase() || '';
+    if ((pEmail && emailKeys.has(pEmail)) || (pEnroll && enrollKeys.has(pEnroll))) {
+      profileSet.add(p.id);
+    }
+  }
+
+  for (const r of allRoster) {
+    const rEmail = r.email.trim().toLowerCase();
+    const rEnroll = r.enrollment_number.trim().toLowerCase();
+    if (emailKeys.has(rEmail) || enrollKeys.has(rEnroll)) {
+      rosterSet.add(r.id);
+    }
+  }
+
+  const targetRosterIds = [...rosterSet];
+  const targetProfileIds = [...profileSet];
 
   if (targetProfileIds.length > 0) {
     const submissionIds = await collectIdsInChunks(targetProfileIds, (chunk) =>
