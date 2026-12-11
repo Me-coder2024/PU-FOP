@@ -82,8 +82,9 @@ export default function PgDirectorTitleBrowser() {
   const [editDeptId, setEditDeptId] = useState('');
   const [savingStudent, setSavingStudent] = useState(false);
 
-  // Confirm delete modal state (unregistered students only)
+  // Confirm delete modal state (individual or delete all)
   const [deleteTarget, setDeleteTarget] = useState<MergedTitleBrowserEntry | null>(null);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadRoster = useCallback(async () => {
@@ -152,6 +153,10 @@ export default function PgDirectorTitleBrowser() {
   };
 
   const handleDownloadTemplate = () => {
+    window.location.assign('/api/pg-director/students/export?template=1');
+  };
+
+  const handleDownloadPreFilledSheet = () => {
     window.location.assign('/api/pg-director/students/export');
   };
 
@@ -226,21 +231,44 @@ export default function PgDirectorTitleBrowser() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget?.rosterId) return;
+    if (!deleteTarget) return;
     setDeleting(true);
     try {
       const res = await fetch('/api/pg-director/students', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rosterId: deleteTarget.rosterId }),
+        body: JSON.stringify({
+          rosterId: deleteTarget.rosterId,
+          profileId: deleteTarget.profileId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete student.');
       setDeleteTarget(null);
-      success('Unregistered student entry removed from roster.', 'Deleted');
+      success('Student entry deleted.', 'Deleted');
       await refreshData();
     } catch (err: unknown) {
       showError(err instanceof Error ? err.message : 'Failed to delete student.', 'Error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleConfirmDeleteAll = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch('/api/pg-director/students', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deleteAll: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete all entries.');
+      setDeleteAllOpen(false);
+      success('All Title Browser student entries have been deleted.', 'All Entries Deleted');
+      await refreshData();
+    } catch (err: unknown) {
+      showError(err instanceof Error ? err.message : 'Failed to delete all entries.', 'Error');
     } finally {
       setDeleting(false);
     }
@@ -382,6 +410,16 @@ export default function PgDirectorTitleBrowser() {
           <button
             type="button"
             onClick={handleDownloadTemplate}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-50 transition-all"
+            style={authorFont}
+          >
+            <FileSpreadsheet className="w-4 h-4 text-[#4361EE]" />
+            Download Template
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPreFilledSheet}
             disabled={!rosterReady}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-50 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             style={authorFont}
@@ -410,6 +448,17 @@ export default function PgDirectorTitleBrowser() {
           >
             <Download className="w-4 h-4" />
             Export Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDeleteAllOpen(true)}
+            disabled={entries.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-red-600 text-white text-xs font-bold rounded-xl hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            style={authorFont}
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete All
           </button>
         </div>
       </div>
@@ -604,16 +653,14 @@ export default function PgDirectorTitleBrowser() {
                   <Pencil className="w-4 h-4" />
                 </button>
 
-                {!entry.registered && entry.rosterId && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(entry)}
-                    className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete Unregistered Student"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(entry)}
+                  className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  title="Delete Student Entry"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
 
                 {entry.submission && (
                   <>
@@ -803,13 +850,18 @@ export default function PgDirectorTitleBrowser() {
         </div>
       )}
 
-      {/* Confirm Delete Unregistered Student Modal */}
+      {/* Confirm Delete Individual Student Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setDeleteTarget(null)}>
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-black text-slate-900" style={authorFont}>Confirm Delete</h2>
             <p className="text-sm text-slate-600" style={authorFont}>
-              Remove unregistered student <strong>{deleteTarget.studentName}</strong> ({deleteTarget.enrollmentNumber}) from the student roster? They will no longer be able to log in unless re-uploaded.
+              Delete <strong>{deleteTarget.studentName}</strong> ({deleteTarget.enrollmentNumber})?
+              {deleteTarget.submission
+                ? ' This will permanently remove the student account, their roster entry, and their submitted title.'
+                : deleteTarget.registered
+                  ? ' This will permanently remove the student account and their roster entry.'
+                  : ' This will remove them from the student roster.'}
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -829,6 +881,38 @@ export default function PgDirectorTitleBrowser() {
                 style={authorFont}
               >
                 {deleting ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete All Modal */}
+      {deleteAllOpen && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setDeleteAllOpen(false)}>
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-black text-red-700" style={authorFont}>Confirm Delete All</h2>
+            <p className="text-sm text-slate-600" style={authorFont}>
+              Are you sure you want to permanently delete all <strong>{entries.length}</strong> student records, student login accounts, and their submitted titles from Title Browser? Staff accounts will not be affected.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteAllOpen(false)}
+                disabled={deleting}
+                className="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-200"
+                style={authorFont}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteAll}
+                disabled={deleting}
+                className="px-4 py-2 bg-red-600 text-white text-xs font-bold rounded-xl hover:bg-red-700 disabled:opacity-50"
+                style={authorFont}
+              >
+                {deleting ? 'Deleting All...' : 'Confirm Delete All'}
               </button>
             </div>
           </div>

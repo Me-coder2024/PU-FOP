@@ -7,6 +7,7 @@ import {
   getAllowedEmailDomain,
   loadMergedStudentRoster,
 } from '@/lib/utils/pg-director-roster';
+import { deleteStudentsFallback, isMissingRpcError } from '@/lib/utils/pg-director-delete';
 
 export async function GET(req: Request) {
   try {
@@ -207,47 +208,55 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: 'Invalid origin.' }, { status: 403 });
     }
 
-    let rosterId = new URL(req.url).searchParams.get('rosterId') || '';
-    if (!rosterId) {
-      const body = await req.json().catch(() => ({}));
-      rosterId = typeof body.rosterId === 'string' ? body.rosterId : '';
-    }
-    if (!rosterId) {
-      return NextResponse.json({ error: 'Roster entry ID is required.' }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const deleteAll = body.deleteAll === true;
+    const rosterId = typeof body.rosterId === 'string' && body.rosterId ? body.rosterId : null;
+    const profileId = typeof body.profileId === 'string' && body.profileId ? body.profileId : null;
+
+    if (!deleteAll && !rosterId && !profileId) {
+      return NextResponse.json({ error: 'Specify a student entry or deleteAll.' }, { status: 400 });
     }
 
     const admin = createServiceClient();
-    const { data: rosterRow, error: lookupErr } = await admin
-      .from('student_roster')
-      .select('id, email, enrollment_number')
-      .eq('id', rosterId)
-      .maybeSingle();
+    let deletedProfileIds: string[] = [];
 
-    if (lookupErr) return NextResponse.json({ error: lookupErr.message }, { status: 500 });
-    if (!rosterRow) return NextResponse.json({ error: 'Roster entry not found.' }, { status: 404 });
+    const { data: rpcDeleted, error: rpcErr } = await admin.rpc('pg_director_delete_students', {
+      p_actor: access.user.id,
+      p_roster_ids: rosterId ? [rosterId] : null,
+      p_profile_ids: profileId ? [profileId] : null,
+      p_delete_all: deleteAll,
+    });
 
-    const escapedEmail = rosterRow.email.trim().toLowerCase().replace(/[\\%_]/g, '\\$&');
-    const escapedEnrollment = rosterRow.enrollment_number.trim().replace(/[\\%_]/g, '\\$&');
-    const { data: existingProfile } = await admin
-      .from('profiles')
-      .select('id')
-      .or(`email.ilike.${escapedEmail},university_id.ilike.${escapedEnrollment}`)
-      .limit(1)
-      .maybeSingle();
-
-    if (existingProfile) {
-      return NextResponse.json(
-        { error: 'Only unregistered students can be deleted from the roster.' },
-        { status: 409 }
-      );
+    if (rpcErr) {
+      if (!isMissingRpcError(rpcErr.message)) {
+        return NextResponse.json({ error: rpcErr.message }, { status: 500 });
+      }
+      deletedProfileIds = await deleteStudentsFallback({
+        admin,
+        actorId: access.user.id,
+        rosterId,
+        profileId,
+        deleteAll,
+      });
+    } else {
+      deletedProfileIds = rpcDeleted || [];
     }
 
-    const { error: deleteErr } = await admin.from('student_roster').delete().eq('id', rosterId);
-    if (deleteErr) return NextResponse.json({ error: deleteErr.message }, { status: 500 });
+    // Remove Supabase Auth users for deleted student profiles so they can re-register cleanly if re-uploaded later.
+    for (const uid of deletedProfileIds) {
+      try {
+        await admin.auth.admin.deleteUser(uid);
+      } catch (authDelErr) {
+        console.warn(`[PG Director Delete] Auth cleanup warning for ${uid}:`, authDelErr);
+      }
+    }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      deletedProfiles: deletedProfileIds.length,
+    });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unable to delete roster entry.';
+    const message = err instanceof Error ? err.message : 'Unable to delete student data.';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

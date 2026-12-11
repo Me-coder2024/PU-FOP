@@ -30,23 +30,39 @@ export interface ParsedRosterEntry {
 const MAX_ROWS = 5000;
 const ENROLLMENT_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 
+const CANONICAL_DEPARTMENT_BY_KEY: Record<string, string> = {
+  pharmaceutics: 'Pharmaceutics',
+  'pharmaceutical chemistry': 'Pharmaceutical Chemistry',
+  chemistry: 'Pharmaceutical Chemistry',
+  pharmacology: 'Pharmacology',
+  'pharmaceutical analysis': 'Pharmaceutical Analysis',
+  'pharmacy practice': 'Pharmacy Practice',
+  'pharmaceutical technology': 'Pharmaceutical Technology',
+  'techno - technology': 'Pharmaceutical Technology',
+  'techno pharmacy': 'Pharmaceutical Technology',
+  techno: 'Pharmaceutical Technology',
+  'regulatory affairs': 'Regulatory Affairs',
+  'quality assurance': 'Quality Assurance',
+  'phytopharmacy&medicine': 'Phytopharmacy&medicine',
+  'phytopharmacy & phytomedicine': 'Phytopharmacy&medicine',
+  'phytopharmacy and phytomedicine': 'Phytopharmacy&medicine',
+};
+
 export function normalizeExportDepartmentName(name: string | null | undefined): string {
   const normalized = (name || '').trim().replace(/\s+/g, ' ');
   const key = normalized.toLowerCase();
-  if (key === 'techno - technology' || key === 'techno pharmacy' || key === 'techno') {
-    return 'Pharmaceutical Technology';
-  }
   if (key === 'industrial pharmacy' || key === 'industrial pharmaceutics') {
     return '';
   }
-  return normalized;
+  return CANONICAL_DEPARTMENT_BY_KEY[key] ?? normalized;
 }
 
 function normalizeText(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
 }
 
-function extractCellString(value: ExcelJS.CellValue): { text: string; error?: string } {
+function extractCellString(cell: ExcelJS.Cell): { text: string; error?: string } {
+  const value = cell.value;
   if (value == null) return { text: '' };
   if (typeof value === 'string') return { text: normalizeText(value) };
   if (typeof value === 'number') {
@@ -62,27 +78,32 @@ function extractCellString(value: ExcelJS.CellValue): { text: string; error?: st
       return { text: normalizeText(value.richText.map((part) => part.text).join('')) };
     }
     if ('result' in value) {
-      return extractCellString(value.result as ExcelJS.CellValue);
+      const res = value.result;
+      if (typeof res === 'number') {
+        if (!Number.isFinite(res) || !Number.isInteger(res) || !Number.isSafeInteger(res)) {
+          return { text: '', error: 'Numeric enrollment value is not a safe integer. Format the cell as Text.' };
+        }
+        return { text: String(res) };
+      }
+      if (res != null) return { text: normalizeText(String(res)) };
     }
     if ('text' in value && typeof value.text === 'string') {
       return { text: normalizeText(value.text) };
     }
   }
-  return { text: normalizeText(String(value)) };
+  return { text: normalizeText(cell.text || '') };
 }
 
 /**
- * Generates an .xlsx workbook pre-populated with existing roster students and
- * cross-sheet Data Validation dropdowns for Institutes and Departments.
+ * Generates an .xlsx workbook pre-populated with existing roster students.
+ * All columns are free-to-type (no Excel dropdown data validations).
  */
 export async function buildStudentRosterWorkbook({
   rows,
-  institutes,
-  departments,
 }: {
   rows: RosterWorkbookRow[];
-  institutes: RosterInstitute[];
-  departments: RosterDepartment[];
+  institutes?: RosterInstitute[];
+  departments?: RosterDepartment[];
 }): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'PU-FOP Portal';
@@ -92,8 +113,8 @@ export async function buildStudentRosterWorkbook({
   sheet.columns = [
     { header: 'Enrollment Number', key: 'enrollment', width: 24, style: { numFmt: '@' } },
     { header: 'Name of Student', key: 'name', width: 32 },
-    { header: 'Institute', key: 'institute', width: 38 },
-    { header: 'Department', key: 'department', width: 32 },
+    { header: 'Institute', key: 'institute', width: 48 },
+    { header: 'Department', key: 'department', width: 34 },
   ];
 
   const headerRow = sheet.getRow(1);
@@ -114,51 +135,6 @@ export async function buildStudentRosterWorkbook({
       department: normalizeExportDepartmentName(row.departmentName),
     });
     added.getCell(1).numFmt = '@';
-  }
-
-  // Put dropdown options in a dedicated reference sheet so names >255 chars never corrupt Excel.
-  const listsSheet = workbook.addWorksheet('Lists', { state: 'hidden' });
-  const uniqueInstitutes = [...new Set(institutes.map((i) => normalizeText(i.name)).filter(Boolean))].sort();
-  const uniqueDepartments = [
-    ...new Set(
-      departments
-        .map((d) => normalizeText(d.name))
-        .filter((name) => Boolean(name) && !isRemovedDepartmentName(name))
-    ),
-  ].sort();
-
-  listsSheet.getCell('A1').value = 'Institutes';
-  listsSheet.getCell('B1').value = 'Departments';
-  uniqueInstitutes.forEach((name, idx) => {
-    listsSheet.getCell(idx + 2, 1).value = name;
-  });
-  uniqueDepartments.forEach((name, idx) => {
-    listsSheet.getCell(idx + 2, 2).value = name;
-  });
-
-  const maxDataRow = Math.max(rows.length + 500, 1000);
-  for (let r = 2; r <= maxDataRow; r++) {
-    sheet.getCell(r, 1).numFmt = '@';
-    if (uniqueInstitutes.length > 0) {
-      sheet.getCell(r, 3).dataValidation = {
-        type: 'list',
-        allowBlank: false,
-        showErrorMessage: true,
-        errorTitle: 'Invalid Institute',
-        error: 'Please select one of the listed institutes from the dropdown.',
-        formulae: [`Lists!$A$2:$A$${uniqueInstitutes.length + 1}`],
-      };
-    }
-    if (uniqueDepartments.length > 0) {
-      sheet.getCell(r, 4).dataValidation = {
-        type: 'list',
-        allowBlank: false,
-        showErrorMessage: true,
-        errorTitle: 'Invalid Department',
-        error: 'Please select one of the listed departments from the dropdown.',
-        formulae: [`Lists!$B$2:$B$${uniqueDepartments.length + 1}`],
-      };
-    }
   }
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
@@ -183,27 +159,64 @@ export async function parseStudentRosterWorkbook({
   const nodeBuffer = Buffer.from(buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : buffer);
   await workbook.xlsx.load(nodeBuffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
 
-  const sheet = workbook.getWorksheet('Students') || workbook.worksheets[0];
-  if (!sheet) {
+  if (workbook.worksheets.length === 0) {
     return { entries: [], errors: ['No worksheet found in the uploaded Excel file.'] };
   }
 
-  const headerRow = sheet.getRow(1);
-  const headers = [1, 2, 3, 4].map((col) => extractCellString(headerRow.getCell(col).value).text.toLowerCase());
-  const looksValid =
-    headers[0].includes('enrollment') &&
-    headers[1].includes('name') &&
-    headers[2].includes('institute') &&
-    headers[3].includes('department');
+  // Locate the worksheet and header row containing Enrollment Number, Name of Student, Institute, and Department.
+  const orderedSheets = [
+    ...(workbook.getWorksheet('Students') ? [workbook.getWorksheet('Students')!] : []),
+    ...workbook.worksheets.filter((ws) => ws.name !== 'Students' && ws.state !== 'hidden' && ws.state !== 'veryHidden'),
+    ...workbook.worksheets.filter((ws) => ws.name !== 'Students' && (ws.state === 'hidden' || ws.state === 'veryHidden')),
+  ];
 
-  if (!looksValid) {
+  let matchedSheet: ExcelJS.Worksheet | null = null;
+  let headerRowNumber = 1;
+  let colMap = { enrollment: 1, name: 2, institute: 3, department: 4 };
+
+  for (const candidate of orderedSheets) {
+    const maxScanRow = Math.min(candidate.rowCount || 1, 10);
+    for (let r = 1; r <= maxScanRow; r++) {
+      const row = candidate.getRow(r);
+      const maxCol = Math.min(Math.max(row.cellCount, candidate.columnCount, 4), 20);
+      let enrollmentCol = 0;
+      let nameCol = 0;
+      let instituteCol = 0;
+      let departmentCol = 0;
+
+      for (let c = 1; c <= maxCol; c++) {
+        const text = extractCellString(row.getCell(c)).text.toLowerCase();
+        if (!text) continue;
+        if (!enrollmentCol && (text.includes('enrollment') || text === 'id' || text.includes('enrolment'))) enrollmentCol = c;
+        else if (!nameCol && text.includes('name')) nameCol = c;
+        else if (!instituteCol && text.includes('institute')) instituteCol = c;
+        else if (!departmentCol && text.includes('department')) departmentCol = c;
+      }
+
+      if (enrollmentCol && nameCol && instituteCol && departmentCol) {
+        matchedSheet = candidate;
+        headerRowNumber = r;
+        colMap = { enrollment: enrollmentCol, name: nameCol, institute: instituteCol, department: departmentCol };
+        break;
+      }
+    }
+    if (matchedSheet) break;
+  }
+
+  if (!matchedSheet) {
+    const firstSheet = orderedSheets[0];
+    const firstRowPreview = [1, 2, 3, 4]
+      .map((c) => extractCellString(firstSheet.getRow(1).getCell(c)).text || '(empty)')
+      .join(', ');
     return {
       entries: [],
       errors: [
-        'Invalid columns in row 1. Expected: Enrollment Number, Name of Student, Institute, Department.',
+        `Invalid columns in row 1 of sheet "${firstSheet.name}" (Found: ${firstRowPreview}). Expected: Enrollment Number, Name of Student, Institute, Department.`,
       ],
     };
   }
+
+  const sheet = matchedSheet;
 
   const instituteMap = new Map<string, RosterInstitute>();
   for (const inst of institutes) {
@@ -229,12 +242,12 @@ export async function parseStudentRosterWorkbook({
   const normalizedDomain = allowedDomain.trim().toLowerCase();
 
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) return;
+    if (rowNumber <= headerRowNumber) return;
 
-    const col1 = extractCellString(row.getCell(1).value);
-    const col2 = extractCellString(row.getCell(2).value);
-    const col3 = extractCellString(row.getCell(3).value);
-    const col4 = extractCellString(row.getCell(4).value);
+    const col1 = extractCellString(row.getCell(colMap.enrollment));
+    const col2 = extractCellString(row.getCell(colMap.name));
+    const col3 = extractCellString(row.getCell(colMap.institute));
+    const col4 = extractCellString(row.getCell(colMap.department));
 
     if (!col1.text && !col2.text && !col3.text && !col4.text && !col1.error) {
       return;
@@ -289,7 +302,7 @@ export async function parseStudentRosterWorkbook({
 
     const inst = instituteMap.get(instituteName.toLowerCase());
     if (!inst) {
-      errors.push(`Row ${rowNumber}: Unknown Institute "${instituteName}". Select a valid institute from the dropdown.`);
+      errors.push(`Row ${rowNumber}: Unknown Institute "${instituteName}". Check the exact spelling in the database.`);
       return;
     }
 
@@ -297,8 +310,8 @@ export async function parseStudentRosterWorkbook({
     if (isRemovedDepartmentName(departmentName)) {
       errors.push(
         deptLower.includes('industrial')
-          ? `Row ${rowNumber}: "Industrial Pharmacy" is removed. Select a valid department from the dropdown.`
-          : `Row ${rowNumber}: "${departmentName}" is merged into "Pharmaceutical Technology". Select "Pharmaceutical Technology" from the dropdown.`
+          ? `Row ${rowNumber}: "Industrial Pharmacy" is removed. Enter a valid department name.`
+          : `Row ${rowNumber}: "${departmentName}" is merged into "Pharmaceutical Technology". Enter "Pharmaceutical Technology".`
       );
       return;
     }
@@ -306,7 +319,7 @@ export async function parseStudentRosterWorkbook({
     const dept = deptByInstitute.get(inst.id)?.get(deptLower);
     if (!dept) {
       errors.push(
-        `Row ${rowNumber}: Department "${departmentName}" does not exist under institute "${inst.name}".`
+        `Row ${rowNumber}: Department "${departmentName}" was not found under institute "${inst.name}". Check the exact spelling.`
       );
       return;
     }

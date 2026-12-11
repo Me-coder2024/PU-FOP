@@ -12,6 +12,22 @@ export async function GET(req: Request) {
     const access = await requireRole(req, ['pg_director', 'super_admin']);
     if (access.response) return access.response;
 
+    const isTemplate = new URL(req.url).searchParams.get('template') === '1';
+
+    if (isTemplate) {
+      const buffer = await buildStudentRosterWorkbook({ rows: [] });
+      const copy = new Uint8Array(buffer.byteLength);
+      copy.set(buffer);
+
+      return new Response(copy.buffer, {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="student-roster-template.xlsx"',
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
     const admin = createServiceClient();
     const [rosterRows, institutes, departments] = await Promise.all([
       fetchAllRows<StudentRosterRow>((from, to) =>

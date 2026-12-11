@@ -148,12 +148,45 @@ test('student_roster migration backfills registered students, locks profile edit
       (await one("select department_id from student_roster where enrollment_number='2403051050056'")).department_id,
       null
     );
+
+    // Verify canonical department names migration
+    await one("insert into departments(name,institute_id) values('Chemistry',$1) returning id", [inst1]);
+    await one("insert into departments(name,institute_id) values('PHYTOPHARMACY AND PHYTOMEDICINE',$1) returning id", [inst1]);
+    await one("insert into departments(name,institute_id) values('PHARMACEUTICAL ANALYSIS',$1) returning id", [inst1]);
+    await runFile('supabase/migrations/20261211120000_canonical_department_names.sql');
+    const deptNames = (await db.query('select name from departments where institute_id=$1 order by name', [inst1])).rows.map((r) => r.name);
+    assert.ok(deptNames.includes('Pharmaceutical Chemistry'));
+    assert.ok(deptNames.includes('Phytopharmacy&medicine'));
+    assert.ok(deptNames.includes('Pharmaceutical Analysis'));
+    assert.ok(deptNames.includes('Pharmaceutical Technology'));
+    assert.ok(!deptNames.includes('Chemistry'));
+
+    // Verify pg_director_delete_students (individual & delete all) preserves staff and cleans up FK child rows
+    const pgDirector = (
+      await one(
+        "insert into profiles(role,institute_id,email,full_name) values('pg_director',$1,'pg@paruluniversity.ac.in','PG Dir') returning id",
+        [inst1]
+      )
+    ).id;
+    await runFile('supabase/migrations/20261211130000_pg_director_delete_students.sql');
+
+    // Individual delete of submitted student + their submission & research_projects
+    await db.query('select pg_director_delete_students($1,$2,$3,$4)', [pgDirector, null, [stuSubmitted], false]);
+    assert.equal((await one('select count(*)::int n from profiles where id=$1', [stuSubmitted])).n, 0);
+    assert.equal((await one('select count(*)::int n from submissions where id=$1', [subId])).n, 0);
+    assert.equal((await one('select count(*)::int n from research_projects where student_id=$1', [stuSubmitted])).n, 0);
+
+    // Delete all remaining students & roster entries without deleting staff
+    await db.query('select pg_director_delete_students($1,$2,$3,$4)', [pgDirector, null, null, true]);
+    assert.equal((await one('select count(*)::int n from student_roster')).n, 0);
+    assert.equal((await one("select count(*)::int n from profiles where role='student'")).n, 0);
+    assert.equal((await one('select count(*)::int n from profiles where id in ($1,$2)', [pgDirector, guideSameInstOtherDept])).n, 2);
   } finally {
     await db.close();
   }
 });
 
-test('exceljs student roster workbook builds pre-filled dropdowns and parses 13-digit enrollments cleanly', async () => {
+test('exceljs student roster workbook is free-to-type without dropdowns and parses 13-digit enrollments cleanly', async () => {
   const institutes = [
     { id: 'inst-1', name: 'Parul Institute of Pharmacy' },
     { id: 'inst-2', name: 'Parul Institute of Pharmacy & Research' },
@@ -163,8 +196,8 @@ test('exceljs student roster workbook builds pre-filled dropdowns and parses 13-
     { id: 'dept-2', name: 'Pharmacology', institute_id: 'inst-1' },
     { id: 'dept-3', name: 'Pharmaceutics', institute_id: 'inst-2' },
     { id: 'dept-4', name: 'Pharmaceutical Technology', institute_id: 'inst-1' },
-    { id: 'dept-5', name: 'Industrial Pharmacy', institute_id: 'inst-1' },
-    { id: 'dept-6', name: 'Techno - Technology', institute_id: 'inst-1' },
+    { id: 'dept-5', name: 'Pharmaceutical Chemistry', institute_id: 'inst-1' },
+    { id: 'dept-6', name: 'Phytopharmacy&medicine', institute_id: 'inst-1' },
   ];
 
   const buffer = await buildStudentRosterWorkbook({
@@ -173,27 +206,22 @@ test('exceljs student roster workbook builds pre-filled dropdowns and parses 13-
         enrollmentNumber: '2403051050025',
         fullName: 'Aarav Patel',
         instituteName: 'Parul Institute of Pharmacy',
-        departmentName: 'Pharmaceutics',
+        departmentName: 'Chemistry',
       },
     ],
     institutes,
     departments,
   });
 
-  // Add a numeric 13-digit enrollment row and verify cross-sheet validation exists without removed departments
+  // Verify free-to-type (no Lists sheet and no dataValidation dropdowns) and canonicalized export name
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(buffer));
   const ws = wb.getWorksheet('Students');
-  const listsWs = wb.getWorksheet('Lists');
   assert.ok(ws);
-  assert.ok(listsWs);
-  const deptDropdownValues = [];
-  listsWs.getColumn(2).eachCell((cell, rowNum) => {
-    if (rowNum > 1) deptDropdownValues.push(cell.value);
-  });
-  assert.deepEqual(deptDropdownValues, ['Pharmaceutical Technology', 'Pharmaceutics', 'Pharmacology']);
-  assert.deepEqual(ws.getCell('C2').dataValidation.formulae, ['Lists!$A$2:$A$3']);
-  assert.deepEqual(ws.getCell('D2').dataValidation.formulae, ['Lists!$B$2:$B$4']);
+  assert.equal(wb.getWorksheet('Lists'), undefined);
+  assert.equal(ws.getCell('C2').dataValidation, undefined);
+  assert.equal(ws.getCell('D2').dataValidation, undefined);
+  assert.equal(ws.getCell('D2').value, 'Pharmaceutical Chemistry');
 
   ws.addRow([2403051050099, 'Priya Shah', 'Parul Institute of Pharmacy & Research', 'Pharmaceutics']);
   const edited = await wb.xlsx.writeBuffer();
@@ -212,7 +240,7 @@ test('exceljs student roster workbook builds pre-filled dropdowns and parses 13-
     email: '2403051050025@paruluniversity.ac.in',
     fullName: 'Aarav Patel',
     instituteId: 'inst-1',
-    departmentId: 'dept-1',
+    departmentId: 'dept-5',
   });
   assert.deepEqual(parsed.entries[1], {
     enrollmentNumber: '2403051050099',
@@ -232,5 +260,35 @@ test('exceljs student roster workbook builds pre-filled dropdowns and parses 13-
     allowedDomain: 'paruluniversity.ac.in',
   });
   assert.equal(invalid.errors.length, 1);
-  assert.match(invalid.errors[0], /does not exist under institute/i);
+  assert.match(invalid.errors[0], /was not found under institute/i);
+
+  // Also verify parsing when Sheet1 is blank and the data is on Sheet2
+  const multiWb = new ExcelJS.Workbook();
+  multiWb.addWorksheet('Sheet1');
+  const dataSheet = multiWb.addWorksheet('Sheet2');
+  dataSheet.addRow(['Enrollment Number', 'Name of Student', 'Institute', 'Department']);
+  dataSheet.addRow(['2508212110001', 'AMAN MISHRA', 'Parul Institute of Pharmacy', 'Pharmaceutics']);
+  const multiBuf = await multiWb.xlsx.writeBuffer();
+  const multiParsed = await parseStudentRosterWorkbook({
+    buffer: new Uint8Array(multiBuf),
+    institutes,
+    departments,
+    allowedDomain: 'paruluniversity.ac.in',
+  });
+  assert.equal(multiParsed.errors.length, 0);
+  assert.equal(multiParsed.entries.length, 1);
+  assert.equal(multiParsed.entries[0].enrollmentNumber, '2508212110001');
+
+  // Verify empty Download Template has exact 4 headers, text numFmt on Enrollment, and zero data rows
+  const templateBuf = await buildStudentRosterWorkbook({ rows: [] });
+  const tplWb = new ExcelJS.Workbook();
+  await tplWb.xlsx.load(Buffer.from(templateBuf));
+  const tplWs = tplWb.getWorksheet('Students');
+  assert.ok(tplWs);
+  assert.equal(tplWs.rowCount, 1);
+  assert.deepEqual(
+    [1, 2, 3, 4].map((c) => tplWs.getRow(1).getCell(c).value),
+    ['Enrollment Number', 'Name of Student', 'Institute', 'Department']
+  );
+  assert.equal(tplWs.getColumn(1).numFmt, '@');
 });

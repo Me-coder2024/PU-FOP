@@ -387,6 +387,15 @@ export interface Database {
     };
     Functions: {
       is_assigned_guide: {Args:{p_guide:string;p_institute:string;p_department:string};Returns:boolean};
+      pg_director_delete_students: {
+        Args: {
+          p_actor: string;
+          p_roster_ids?: string[] | null;
+          p_profile_ids?: string[] | null;
+          p_delete_all?: boolean;
+        };
+        Returns: string[];
+      };
       reassign_student_guide: {Args:{p_actor:string;p_student:string;p_guide:string};Returns:undefined};
       rpms_replay: { Args:{actor:string;action:string;p:Record<string,unknown>}; Returns:{id:string;path?:string}|null };
       rpms_reference: { Args:{actor:string;action:string;p:Record<string,unknown>}; Returns:{id:string;filename:string;size:number;path:string;sealed_path:string|null;state:string;owner_id:string} };
