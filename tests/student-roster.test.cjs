@@ -161,6 +161,28 @@ test('student_roster migration backfills registered students, locks profile edit
     assert.ok(deptNames.includes('Pharmaceutical Technology'));
     assert.ok(!deptNames.includes('Chemistry'));
 
+    // Verify restore PIPR Industrial Pharmacy migration
+    const piprId = (await one("insert into institutes(name) values('Parul Institute of Pharmacy and Research') returning id")).id;
+    await one(
+      "insert into student_roster(enrollment_number,email,full_name,institute_id,department_id) values('2508232190001','2508232190001@paruluniversity.ac.in','Ind Student PIPR',$1,null)",
+      [piprId]
+    );
+    await runFile('supabase/migrations/20261212100000_restore_pipr_industrial_pharmacy.sql');
+    const piprIndDept = await one("select id,name from departments where institute_id=$1 and name='Industrial Pharmacy'", [piprId]);
+    assert.ok(piprIndDept);
+    assert.equal(
+      (await one("select department_id from student_roster where enrollment_number='2508232190001'")).department_id,
+      piprIndDept.id
+    );
+
+    // Verify adding Pharmaceutical Chemistry to PIPR migration (idempotent)
+    await runFile('supabase/migrations/20261212103000_add_pipr_pharmaceutical_chemistry.sql');
+    await runFile('supabase/migrations/20261212103000_add_pipr_pharmaceutical_chemistry.sql');
+    assert.equal(
+      (await one("select count(*)::int n from departments where institute_id=$1 and name='Pharmaceutical Chemistry'", [piprId])).n,
+      1
+    );
+
     // Verify pg_director_delete_students (individual & delete all) preserves staff and cleans up FK child rows
     const pgDirector = (
       await one(
@@ -193,6 +215,7 @@ test('exceljs student roster workbook is free-to-type without dropdowns and pars
     { id: 'dept-4', name: 'Pharmaceutical Technology', institute_id: 'inst-1' },
     { id: 'dept-5', name: 'Pharmaceutical Chemistry', institute_id: 'inst-1' },
     { id: 'dept-6', name: 'Phytopharmacy&medicine', institute_id: 'inst-1' },
+    { id: 'dept-7', name: 'Industrial Pharmacy', institute_id: 'inst-2' },
   ];
 
   const buffer = await buildStudentRosterWorkbook({
@@ -219,6 +242,7 @@ test('exceljs student roster workbook is free-to-type without dropdowns and pars
   assert.equal(ws.getCell('D2').value, 'Pharmaceutical Chemistry');
 
   ws.addRow([2403051050099, 'Priya Shah', 'Parul Institute of Pharmacy & Research', 'Pharmaceutics']);
+  ws.addRow(['2508232190001', 'Kasim Gulamaliwala', 'Parul Institute of Pharmacy & Research', 'Industrial Pharmacy']);
   const edited = await wb.xlsx.writeBuffer();
 
   const parsed = await parseStudentRosterWorkbook({
@@ -229,7 +253,7 @@ test('exceljs student roster workbook is free-to-type without dropdowns and pars
   });
 
   assert.equal(parsed.errors.length, 0);
-  assert.equal(parsed.entries.length, 2);
+  assert.equal(parsed.entries.length, 3);
   assert.deepEqual(parsed.entries[0], {
     enrollmentNumber: '2403051050025',
     email: '2403051050025@paruluniversity.ac.in',
@@ -243,6 +267,13 @@ test('exceljs student roster workbook is free-to-type without dropdowns and pars
     fullName: 'Priya Shah',
     instituteId: 'inst-2',
     departmentId: 'dept-3',
+  });
+  assert.deepEqual(parsed.entries[2], {
+    enrollmentNumber: '2508232190001',
+    email: '2508232190001@paruluniversity.ac.in',
+    fullName: 'Kasim Gulamaliwala',
+    instituteId: 'inst-2',
+    departmentId: 'dept-7',
   });
 
   // Invalid department for institute-2 (Pharmacology only exists under inst-1 in this fixture)

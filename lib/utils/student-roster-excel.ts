@@ -32,6 +32,8 @@ const ENROLLMENT_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 
 const CANONICAL_DEPARTMENT_BY_KEY: Record<string, string> = {
   pharmaceutics: 'Pharmaceutics',
+  'industrial pharmacy': 'Industrial Pharmacy',
+  'industrial pharmaceutics': 'Industrial Pharmacy',
   'pharmaceutical chemistry': 'Pharmaceutical Chemistry',
   chemistry: 'Pharmaceutical Chemistry',
   pharmacology: 'Pharmacology',
@@ -51,9 +53,6 @@ const CANONICAL_DEPARTMENT_BY_KEY: Record<string, string> = {
 export function normalizeExportDepartmentName(name: string | null | undefined): string {
   const normalized = (name || '').trim().replace(/\s+/g, ' ');
   const key = normalized.toLowerCase();
-  if (key === 'industrial pharmacy' || key === 'industrial pharmaceutics') {
-    return '';
-  }
   return CANONICAL_DEPARTMENT_BY_KEY[key] ?? normalized;
 }
 
@@ -309,9 +308,7 @@ export async function parseStudentRosterWorkbook({
     const deptLower = departmentName.toLowerCase();
     if (isRemovedDepartmentName(departmentName)) {
       errors.push(
-        deptLower.includes('industrial')
-          ? `Row ${rowNumber}: "Industrial Pharmacy" is removed. Enter a valid department name.`
-          : `Row ${rowNumber}: "${departmentName}" is merged into "Pharmaceutical Technology". Enter "Pharmaceutical Technology".`
+        `Row ${rowNumber}: "${departmentName}" is merged into "Pharmaceutical Technology". Enter "Pharmaceutical Technology".`
       );
       return;
     }

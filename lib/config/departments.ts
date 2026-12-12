@@ -1,6 +1,8 @@
 /** Exact aliases: short names must never match arbitrary substrings. */
 const aliases: Record<string, string> = {
   PHARMACEUTICS: 'PHARMACEUTICS',
+  'INDUSTRIAL PHARMACY': 'INDUSTRIAL PHARMACY',
+  'INDUSTRIAL PHARMACEUTICS': 'INDUSTRIAL PHARMACY',
   'PHARMACEUTICAL TECHNOLOGY': 'PHARMACEUTICAL TECHNOLOGY',
   'REGULATORY AFFAIRS': 'REGULATORY AFFAIRS',
   PHARMACOLOGY: 'PHARMACOLOGY',
@@ -24,8 +26,6 @@ export function pilotDepartmentsEnabled(): boolean {
 }
 
 export const REMOVED_DEPARTMENT_NAMES = new Set([
-  'industrial pharmacy',
-  'industrial pharmaceutics',
   'techno - technology',
   'techno pharmacy',
   'techno',

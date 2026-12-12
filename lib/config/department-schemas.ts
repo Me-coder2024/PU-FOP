@@ -1265,7 +1265,8 @@ export const GENERIC_SCHEMA: SectionDef[] = [
   },
 ];
 
-// Alias: Pharmaceutical Technology uses the same schema as Pharmaceutics
+// Alias: Industrial Pharmacy and Pharmaceutical Technology use the same schema as Pharmaceutics
+DEPARTMENT_SCHEMAS['INDUSTRIAL PHARMACY'] = DEPARTMENT_SCHEMAS['PHARMACEUTICS'];
 DEPARTMENT_SCHEMAS['PHARMACEUTICAL TECHNOLOGY'] = DEPARTMENT_SCHEMAS['PHARMACEUTICS'];
 
 // Alias: Quality Assurance and Pharmaceutical Analysis share the exact same schema

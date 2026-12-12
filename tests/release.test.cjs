@@ -24,10 +24,12 @@ test('department aliases are exact, normalized, and QA/PA share a schema', () =>
  assert.equal(resolveDepartment(' PA '),'QUALITY ASSURANCE');
  assert.equal(resolveDepartment('pharmacy   practice'),'PHARMACY PRACTICE');
  assert.equal(resolveDepartment('Pharmaceutical Technology'),'PHARMACEUTICAL TECHNOLOGY');
- for(const name of ['Comparative Pharmacy','PA unrelated','QATAR','P','','Techno - Technology','Industrial Pharmacy']) assert.equal(resolveDepartment(name),null);
+ assert.equal(resolveDepartment('Industrial Pharmacy'),'INDUSTRIAL PHARMACY');
+ for(const name of ['Comparative Pharmacy','PA unrelated','QATAR','P','','Techno - Technology']) assert.equal(resolveDepartment(name),null);
  assert.equal(DEPARTMENT_SCHEMAS.PA, DEPARTMENT_SCHEMAS['QUALITY ASSURANCE']);
  assert.equal(DEPARTMENT_SCHEMAS['PHARMACEUTICAL ANALYSIS'], DEPARTMENT_SCHEMAS['QUALITY ASSURANCE']);
  assert.equal(DEPARTMENT_SCHEMAS['PHARMACEUTICAL TECHNOLOGY'], DEPARTMENT_SCHEMAS.PHARMACEUTICS);
+ assert.equal(DEPARTMENT_SCHEMAS['INDUSTRIAL PHARMACY'], DEPARTMENT_SCHEMAS.PHARMACEUTICS);
 });
 test('production cannot activate pilot department forms', () => {
  const oldEnv=process.env.NEXT_PUBLIC_APP_ENV, oldFlag=process.env.NEXT_PUBLIC_ENABLE_PILOT_DEPARTMENTS;
