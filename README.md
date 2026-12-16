@@ -1,34 +1,21 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pharmacy dissertation review
 
-## Getting Started
+This portal helps pharmacy faculty review proposed dissertation titles.
 
-First, run the development server:
+A student can submit a proposed title alongside a drug name, dosage form, keywords and novelty statement. Reviewers need to distinguish repeated wording from work that asks a different research question.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## How title checks work
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The validation route resolves the department, accepts an optional submission ID to exclude during edits, and compares the proposed wording with earlier titles. Each layer reports whether it passed, failed or was skipped. A skipped check leaves an open question for the reviewer.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a useful evaluation, pair paraphrases of one proposal with titles that share a drug name but investigate different dosage forms. Record which cases a faculty reviewer would send back.
 
-## Learn More
+## Repository guide
 
-To learn more about Next.js, take a look at the following resources:
+- [route.ts](./app/api/validate-title/route.ts)
+- [scoring-criteria.ts](./lib/config/scoring-criteria.ts)
+- [page.tsx](./app/%28dean%29/dean/titles/page.tsx)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Limitations and next steps
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Similar titles can describe different studies. A reviewer should inspect the underlying proposal before deciding whether the work overlaps.
