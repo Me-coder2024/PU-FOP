@@ -47,6 +47,7 @@ async function verifyFirebaseIdToken(
     if (payload.aud !== projectId) throw new Error('Invalid audience');
     if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new Error('Invalid issuer');
   }
+  if (payload.email_verified !== true) throw new Error('Verified email required');
   if (!payload.sub || typeof payload.sub !== 'string') throw new Error('Missing subject');
 
   // ── Signature verification ──
@@ -133,7 +134,7 @@ export async function POST(request: Request) {
     // Helper to ensure Supabase Auth user's password matches securePassword
     const syncAuthPassword = async (uid: string) => {
       try {
-        await supabaseAdmin.auth.admin.updateUserById(uid, { password: securePassword });
+        await supabaseAdmin.auth.admin.updateUserById(uid, { password: securePassword, email_confirm: true });
       } catch (err) {
         console.warn(`[Auth Sync] Password update warning for ${uid}:`, err);
       }

@@ -70,11 +70,10 @@ export default function OnboardingPage() {
   }, [departments, selectedInstitute]);
 
   // Load guides filtered by selected institute
-  const [pendingGuides, setPendingGuides] = useState<string[]>([]);
   const [guideStatus, setGuideStatus] = useState('');
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (!selectedInstitute || !selectedDepartment) return;
+    if (!selectedInstitute) return;
     const controller = new AbortController();
     async function loadGuides() {
       try {
@@ -86,10 +85,10 @@ export default function OnboardingPage() {
         const data = await res.json();
         if (controller.signal.aborted) return;
         setGuides(data.guides);
-        setPendingGuides(data.pending || []);
+        setSelectedGuide(current => data.guides.some((guide: {id: string}) => guide.id === current) ? current : '');
         setGuideStatus('');
       } catch {
-        if (!controller.signal.aborted) setGuideStatus('Could not load guides. Please refresh the list.');
+        if (!controller.signal.aborted) { setGuides([]); setSelectedGuide(''); setGuideStatus('Could not load guides. Please refresh the list.'); }
       }
     }
     void loadGuides();
@@ -99,7 +98,6 @@ export default function OnboardingPage() {
   function resetGuides() {
     setSelectedGuide('');
     setGuides([]);
-    setPendingGuides([]);
     setGuideStatus('Loading guides…');
   }
 
@@ -111,7 +109,7 @@ export default function OnboardingPage() {
     if (!universityId.trim()) { setError('University ID / Enrollment number is required.'); return; }
     if (!selectedInstitute) { setError('Please select your institute.'); return; }
     if (!selectedDepartment) { setError('Please select your department.'); return; }
-    if (!selectedGuide) { setError('Please select your guide.'); return; }
+    if (guideStatus || !selectedGuide) { setError('Please select your guide.'); return; }
     if (!user) return;
 
     setSubmitting(true);
@@ -258,7 +256,7 @@ export default function OnboardingPage() {
               <select
                 id="profile-department"
                 value={selectedDepartment}
-                onChange={(e) => {setSelectedDepartment(e.target.value); resetGuides();}}
+                onChange={(e) => {setSelectedDepartment(e.target.value); setGuideStatus('Loading guides…');}}
                 disabled={!selectedInstitute}
                 className="w-full px-4 py-3 bg-white rounded-lg text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-white/50 transition-all appearance-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
@@ -287,12 +285,12 @@ export default function OnboardingPage() {
                 id="profile-guide"
                 value={selectedGuide}
                 onChange={(e) => setSelectedGuide(e.target.value)}
-                disabled={!selectedDepartment}
+                disabled={!selectedInstitute}
                 className="w-full px-4 py-3 bg-white rounded-lg text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-white/50 transition-all appearance-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="">
-                  {!selectedDepartment
-                    ? 'Select department first'
+                  {!selectedInstitute
+                    ? 'Select institute first'
                     : guideStatus ? guideStatus : guides.length === 0
                       ? 'No guides available for this department'
                       : 'Select Guide'}
@@ -302,13 +300,12 @@ export default function OnboardingPage() {
                     {g.full_name ? `${g.full_name} (${g.email})` : g.email}
                   </option>
                 ))}
-              {pendingGuides.map((label, i) => <option disabled key={i} value="">{label}</option>)}
               </select>
               <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </div>
-            {selectedDepartment && <button type="button" className="mt-2 text-sm underline" onClick={() => {resetGuides(); setRefresh(n => n + 1);}}>Refresh guide list</button>}
+            {selectedInstitute && <button type="button" className="mt-2 text-sm underline" onClick={() => {resetGuides(); setRefresh(n => n + 1);}}>Refresh guide list</button>}
           </div>
 
           <button

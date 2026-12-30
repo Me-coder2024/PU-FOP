@@ -210,10 +210,10 @@ export default function SubmitTitlePage() {
           }
         }
 
-        // Load all guides belonging to the student's institute (department does not matter)
+        // Include registered guides and eligible Guide grants.
         if (profile.institute_id) {
           try {
-            const gRes = await fetch(`/api/guides?institute_id=${encodeURIComponent(profile.institute_id)}`);
+            const gRes = await fetch(`/api/guides?department_id=${encodeURIComponent(profile.department_id || "")}&institute_id=${encodeURIComponent(profile.institute_id)}`);
             if (gRes.ok) {
               const gJson = await gRes.json();
               setGuides(gJson.guides || []);

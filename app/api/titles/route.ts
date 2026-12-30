@@ -1,3 +1,4 @@
+import { resolveGuide } from '@/lib/supabase/guide-selection';
 import { after } from 'next/server';
 import { deliverWorkflowMail } from '@/lib/progress/mail';
 import { createServerClient, createServiceClient } from '@/lib/supabase/server';
@@ -34,7 +35,8 @@ export async function POST(request: Request) {
       const requestedGuideId = typeof body.guideId === 'string' ? body.guideId.trim() : '';
 
       if (lockedGuideId) {
-        if (requestedGuideId && requestedGuideId !== lockedGuideId) {
+        if (requestedGuideId && requestedGuideId !== lockedGuideId &&
+            !(requestedGuideId.startsWith('grant:') && await resolveGuide(admin, requestedGuideId, profile.institute_id, profile.department_id, false) === lockedGuideId)) {
           return Response.json({ error: 'Guide selection cannot be changed after submission.' }, { status: 403 });
         }
         if (!profile.guide_id) {
@@ -44,17 +46,13 @@ export async function POST(request: Request) {
         if (!requestedGuideId) {
           return Response.json({ error: 'Please select a research guide from your institute before submitting.' }, { status: 400 });
         }
-        const { data: validGuide } = await admin.rpc('is_assigned_guide', {
-          p_guide: requestedGuideId,
-          p_institute: profile.institute_id,
-          p_department: profile.department_id,
-        });
+        const validGuide = await resolveGuide(admin, requestedGuideId, profile.institute_id, profile.department_id);
         if (!validGuide) {
           return Response.json({ error: 'Selected guide does not belong to your institute.' }, { status: 400 });
         }
         const { error: guideUpdateErr } = await admin
           .from('profiles')
-          .update({ guide_id: requestedGuideId })
+          .update({ guide_id: validGuide })
           .eq('id', user.id);
         if (guideUpdateErr) {
           return Response.json({ error: 'Unable to save selected guide.' }, { status: 500 });

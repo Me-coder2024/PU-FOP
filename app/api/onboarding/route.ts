@@ -1,3 +1,4 @@
+import { resolveGuide } from '@/lib/supabase/guide-selection';
 import { createServiceClient } from '@/lib/supabase/server';
 import { createServerClient as createSupabaseServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
@@ -103,11 +104,7 @@ export async function POST(request: Request) {
       .eq('id', rosterEntry.department_id)
       .eq('institute_id', rosterEntry.institute_id)
       .single();
-    const { data: guide } = await supabaseAdmin.rpc('is_assigned_guide', {
-      p_guide: guideId,
-      p_institute: rosterEntry.institute_id,
-      p_department: rosterEntry.department_id,
-    });
+    const guide = department && await resolveGuide(supabaseAdmin, guideId, rosterEntry.institute_id, rosterEntry.department_id);
     if (!department || !guide) return NextResponse.json({ error: 'Select a guide within your institute.' }, { status: 400 });
 
     // Lock student academic identity strictly to PG Director's roster.
@@ -123,7 +120,7 @@ export async function POST(request: Request) {
 
     const { error: updateError } = await supabaseAdmin
       .from('profiles')
-      .upsert({ ...updatePayload, guide_id: guideId }, { onConflict: 'id' });
+      .upsert({ ...updatePayload, guide_id: guide }, { onConflict: 'id' });
 
     if (updateError) {
       console.error('[Onboarding] Profile update failed:', updateError.message);
