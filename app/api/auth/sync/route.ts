@@ -107,7 +107,7 @@ export async function POST(request: Request) {
       normalizedHint
         ? supabaseAdmin
             .from('profiles')
-            .select('id, email, role')
+            .select('id, email, role, university_id, institute_id, department_id')
             .eq('email', normalizedHint)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
@@ -142,22 +142,33 @@ export async function POST(request: Request) {
     // ── 2. Fast Path: existing user ──────────────────────────────────────────
     // If the emailHint matched AND it matches the verified token email, return
     // immediately without any more DB calls, after ensuring auth password sync.
-    if (
+    const allowedDomain = (process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN || 'paruluniversity.ac.in').toLowerCase();
+    const isSuperAdmin = email === 'me.coder.in@gmail.com';
+    const isAllowedStudentEmail = email.endsWith('@' + allowedDomain);
+
+    const hintProfile =
       profileResult.status === 'fulfilled' &&
       profileResult.value &&
-      'data' in profileResult.value &&
-      profileResult.value.data &&
-      normalizedHint === email
+      'data' in profileResult.value
+        ? profileResult.value.data
+        : null;
+
+    if (
+      hintProfile &&
+      normalizedHint === email &&
+      (hintProfile.role !== 'student' ||
+        (isAllowedStudentEmail && hintProfile.university_id && hintProfile.institute_id && hintProfile.department_id))
     ) {
-      await syncAuthPassword(profileResult.value.data.id);
+      await syncAuthPassword(hintProfile.id);
       return NextResponse.json({ email, securePassword });
     }
 
-    // emailHint was missing or didn't match — do a verified lookup
+    // emailHint was missing, didn't match, or is a student missing roster fields
+    const escapedEmail = email.replace(/[\\%_]/g, '\\$&');
     const { data: existingProfile } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, role')
-      .ilike('email', email)
+      .select('id, email, role, full_name, university_id, institute_id, department_id')
+      .ilike('email', escapedEmail)
       .maybeSingle();
 
     if (existingProfile) {
@@ -167,7 +178,7 @@ export async function POST(request: Request) {
         .select('role, institute_id, department_id')
         .order('role')
         .limit(1)
-        .ilike('email', email)
+        .ilike('email', escapedEmail)
         .maybeSingle();
 
       if (grant?.role && existingProfile.role === 'student' && grant.role !== 'student') {
@@ -175,56 +186,108 @@ export async function POST(request: Request) {
         if (grant.institute_id) updateObj.institute_id = grant.institute_id;
         if (grant.department_id) updateObj.department_id = grant.department_id;
         await supabaseAdmin.from('profiles').update(updateObj).eq('id', existingProfile.id);
+      } else if (existingProfile.role === 'student') {
+        if (!isAllowedStudentEmail && !isSuperAdmin) {
+          return NextResponse.json(
+            { error: `Students must sign in with an @${allowedDomain} email.` },
+            { status: 403 }
+          );
+        }
+        if (!existingProfile.university_id || !existingProfile.institute_id || !existingProfile.department_id) {
+          const { data: rosterFill } = await supabaseAdmin
+            .from('student_roster')
+            .select('enrollment_number, full_name, institute_id, department_id')
+            .eq('email', email)
+            .maybeSingle();
+
+          if (rosterFill) {
+            const patch: Partial<ProfileRow> = {};
+            if (!existingProfile.university_id) patch.university_id = rosterFill.enrollment_number;
+            if (!existingProfile.full_name && rosterFill.full_name) patch.full_name = rosterFill.full_name;
+            if (!existingProfile.institute_id && rosterFill.institute_id) patch.institute_id = rosterFill.institute_id;
+            if (!existingProfile.department_id && rosterFill.department_id) patch.department_id = rosterFill.department_id;
+            if (Object.keys(patch).length > 0) {
+              await supabaseAdmin.from('profiles').update(patch).eq('id', existingProfile.id);
+            }
+          }
+        }
       }
 
       await syncAuthPassword(existingProfile.id);
       return NextResponse.json({ email, securePassword });
     }
 
-    // ── 3. Domain / Grant check ──────────────────────────────────────────────
-    const allowedDomain = process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN || 'paruluniversity.ac.in';
-    const isDomainAllowed = email.endsWith('@' + allowedDomain) || email === 'me.coder.in@gmail.com';
-    let roleGrantData: { role?: string; institute_id?: string | null; department_id?: string | null } | null = null;
+    // ── 3. Allowlist Check (Staff role_grants OR Student Roster) ─────────────
+    const { data: grantMatches } = await supabaseAdmin
+      .from('role_grants')
+      .select('role, institute_id, department_id')
+      .ilike('email', escapedEmail)
+      .order('role');
 
-    if (!isDomainAllowed) {
-      const { data: grant } = await supabaseAdmin
-        .from('role_grants')
-        .select('role, institute_id, department_id')
-        .order('role')
-        .limit(1)
-        .eq('email', email)
-        .maybeSingle();
+    const staffGrant = (grantMatches || []).find((g) => g.role !== 'student') || null;
+    const roleGrantData: { role?: string; institute_id?: string | null; department_id?: string | null } | null =
+      staffGrant || (grantMatches || [])[0] || null;
 
-      if (!grant) {
+    let rosterEntry: {
+      enrollment_number: string;
+      full_name: string;
+      institute_id: string | null;
+      department_id: string | null;
+    } | null = null;
+
+    if (!isSuperAdmin && !staffGrant) {
+      if (!isAllowedStudentEmail) {
         return NextResponse.json(
-          { error: `Only @${allowedDomain} accounts are allowed.` },
+          { error: `Students must sign in with an @${allowedDomain} account. Staff accounts must be approved via Role Grants.` },
           { status: 403 }
         );
       }
-      roleGrantData = grant;
+
+      const enrollment = email.slice(0, email.indexOf('@')).trim();
+      const escapedEnrollment = enrollment.replace(/[\\%_]/g, '\\$&');
+      const { data: byEmail, error: byEmailError } = await supabaseAdmin
+        .from('student_roster')
+        .select('enrollment_number, full_name, institute_id, department_id')
+        .eq('email', email)
+        .maybeSingle();
+
+      if (byEmailError) {
+        return NextResponse.json(
+          { error: 'Student roster table is not configured yet. Please apply the latest database migration.' },
+          { status: 503 }
+        );
+      }
+
+      if (byEmail) {
+        rosterEntry = byEmail;
+      } else if (enrollment) {
+        const { data: byEnrollment } = await supabaseAdmin
+          .from('student_roster')
+          .select('enrollment_number, full_name, institute_id, department_id')
+          .ilike('enrollment_number', escapedEnrollment)
+          .maybeSingle();
+        rosterEntry = byEnrollment;
+      }
+
+      if (!rosterEntry) {
+        return NextResponse.json(
+          {
+            error:
+              'Your enrollment number is not in the authorized student roster. Please contact the PG Director.',
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // ── 4. New User Registration ─────────────────────────────────────────────
-    const [createRes, grantRes] = await Promise.all([
-      supabaseAdmin.auth.admin.createUser({
-        email,
-        password: securePassword,
-        email_confirm: true,
-        user_metadata: { full_name: displayName, avatar_url: photoUrl },
-      }),
-      roleGrantData
-        ? Promise.resolve({ data: roleGrantData, error: null })
-        : supabaseAdmin
-            .from('role_grants')
-            .select('role, institute_id, department_id')
-        .order('role')
-        .limit(1)
-            .eq('email', email)
-            .maybeSingle(),
-    ]);
-
     let userId: string;
-    const { data: newUser, error: createError } = createRes;
+    const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password: securePassword,
+      email_confirm: true,
+      user_metadata: { full_name: rosterEntry?.full_name || displayName, avatar_url: photoUrl },
+    });
 
     if (createError) {
       if (createError.message?.includes('already been registered') || createError.status === 422) {
@@ -264,8 +327,8 @@ export async function POST(request: Request) {
     }
 
     // ── 5. Create profile ────────────────────────────────────────────────────
-    const roleGrant = grantRes?.data;
-    const role: AppRole = email === 'me.coder.in@gmail.com'
+    const roleGrant = roleGrantData;
+    const role: AppRole = isSuperAdmin
       ? 'super_admin'
       : ((roleGrant?.role as AppRole) || 'student');
 
@@ -274,11 +337,12 @@ export async function POST(request: Request) {
       .upsert({
         id: userId,
         email,
-        full_name: displayName,
+        full_name: role === 'student' && rosterEntry ? rosterEntry.full_name : displayName,
+        university_id: role === 'student' && rosterEntry ? rosterEntry.enrollment_number : null,
         avatar_url: photoUrl,
         role,
-        institute_id: roleGrant?.institute_id || null,
-        department_id: roleGrant?.department_id || null,
+        institute_id: role === 'student' && rosterEntry ? rosterEntry.institute_id : (roleGrant?.institute_id || null),
+        department_id: role === 'student' && rosterEntry ? rosterEntry.department_id : (roleGrant?.department_id || null),
       }, { onConflict: 'id' });
 
     if (profileError) {
