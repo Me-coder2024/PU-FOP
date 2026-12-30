@@ -51,13 +51,14 @@ async function callGroq(prompt: string, systemPrompt: string): Promise<string> {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'llama-3.1-8b-instant',
+      model: process.env.GROQ_TITLE_MODEL || 'openai/gpt-oss-20b',
+      reasoning_effort: 'low',
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: prompt },
       ],
       temperature: 0.3,
-      max_tokens: 1000,
+      max_completion_tokens: 2048,
     }),
   });
 

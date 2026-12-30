@@ -30,9 +30,33 @@ export async function resolveGuide(admin: Admin, choice: unknown, institute: str
     if (!profile) {
       // The existing auth.users trigger creates the profile using the faculty grants.
       // No password, invitation, or confirmed identity until verified Google login.
-      await admin.auth.admin.createUser({email, email_confirm: false, user_metadata: {full_name: guideName(email)}});
+      const created = await admin.auth.admin.createUser({email, email_confirm: false, user_metadata: {full_name: guideName(email)}});
       // A concurrent save or first login may have created the same profile.
       profile = await lookup();
+      if (!profile) {
+        // Some installations have no auth-to-profile trigger. Recover partial
+        // registrations by exact email, without modifying existing accounts.
+        let account = created.data.user;
+        if (!account && ['email_exists', 'user_already_exists'].includes(created.error?.code || '')) {
+          for (let page = 1; ; page++) {
+            const result = await admin.auth.admin.listUsers({page, perPage: 200});
+            if (result.error) break;
+            account = result.data.users.find(u => u.email?.toLowerCase() === email) ?? null;
+            if (account || !result.data.nextPage) break;
+          }
+        }
+        if (account && account.email?.toLowerCase() === email) {
+          const current = await admin.from('role_grants').select('id, department_id').eq('id', id)
+            .eq('role','guide').eq('email',email).eq('institute_id',institute).maybeSingle();
+          if (!current.data || current.data.department_id !== grant.department_id) return null;
+          const saved = await admin.from('profiles').insert({
+            id: account.id, email, full_name: guideName(email), role: 'guide',
+            institute_id: institute, department_id: grant.department_id,
+          });
+          if (saved.error && saved.error.code !== '23505') console.error('Guide profile insert failed', saved.error.code);
+          profile = await lookup();
+        }
+      }
       if (!profile) throw new Error('Unable to prepare the guide profile. Please retry.');
     }
     id = profile.id;

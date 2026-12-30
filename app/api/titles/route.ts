@@ -8,6 +8,7 @@ import { validateDepartmentFields } from '@/lib/config/department-schemas';
 import { POST as validateTitle } from '@/app/api/validate-title/route';
 
 export async function POST(request: Request) {
+  let stage = 'session';
   try {
     const session = await createServerClient();
     const { data: { user } } = await session.auth.getUser();
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
       if (!profile.institute_id || !profile.department_id) {
         return Response.json({ error: 'Your institute and department are not assigned yet. Contact the PG Director.' }, { status: 400 });
       }
+      stage = 'guide selection';
       const { data: priorSub } = await admin
         .from('submissions')
         .select('id, guide_id')
@@ -59,6 +61,7 @@ export async function POST(request: Request) {
         }
       }
 
+      stage = 'department validation';
       const { data: department } = await admin.from('departments').select('name').eq('id',profile.department_id || '').single();
       const key = resolveDepartment(department?.name);
       if (!key) return Response.json({ error: 'Department is not enabled.' }, { status: 403 });
@@ -80,6 +83,7 @@ export async function POST(request: Request) {
       }
     }
     if (body.remarks != null && (typeof body.remarks !== 'string' || body.remarks.length > 4000)) return Response.json({ error: 'Invalid remarks.' }, { status: 400 });
+    stage = 'database save';
     const { data, error } = await admin.rpc('title_action', {
       p_actor: user.id, p_action: body.action, p_submission: body.submissionId,
       p_title: body.title, p_description: body.description, p_details: details,
@@ -88,5 +92,11 @@ export async function POST(request: Request) {
     if (error) return Response.json({ error: error.message }, { status: 409 });
     after(() => deliverWorkflowMail(user.id,data));
     return Response.json({ success: true, submissionId: data });
-  } catch { return Response.json({ error: 'Unable to save title. Reload and retry.' }, { status: 400 }); }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const guideError = ['Unable to verify the guide grant.', 'Unable to check guide profile.',
+      'Unable to prepare the guide profile. Please retry.', 'Unable to verify guide eligibility.'].includes(message);
+    console.error('Title action failed', stage, guideError ? message : error instanceof Error ? error.name : 'Unknown error');
+    return Response.json({ error: guideError ? message : 'Unable to save title. Please retry without closing this page.' }, { status: 503 });
+  }
 }
