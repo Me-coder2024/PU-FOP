@@ -84,6 +84,18 @@ export type RoleGrantRow = {
   created_at: string;
 };
 
+export type StudentRosterRow = {
+  id: string;
+  enrollment_number: string;
+  email: string;
+  full_name: string;
+  institute_id: string | null;
+  department_id: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type SubmissionWindowRow = {
   id: string;
   institute_id: string | null;
@@ -263,6 +275,27 @@ export interface Database {
           }
         ];
       };
+      student_roster: {
+        Row: StudentRosterRow;
+        Insert: Partial<StudentRosterRow> & { enrollment_number: string; email: string; full_name: string };
+        Update: Partial<StudentRosterRow>;
+        Relationships: [
+          {
+            foreignKeyName: "student_roster_institute_id_fkey";
+            columns: ["institute_id"];
+            isOneToOne: false;
+            referencedRelation: "institutes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "student_roster_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
       submission_window: {
         Row: SubmissionWindowRow;
         Insert: Partial<SubmissionWindowRow> & { start_date: string; end_date: string };
@@ -354,6 +387,14 @@ export interface Database {
     };
     Functions: {
       is_assigned_guide: {Args:{p_guide:string;p_institute:string;p_department:string};Returns:boolean};
+      pg_director_delete_students: {
+        Args: {
+          p_actor: string;
+          p_roster_ids?: string[] | null;
+          p_profile_ids?: string[] | null;
+        };
+        Returns: string[];
+      };
       reassign_student_guide: {Args:{p_actor:string;p_student:string;p_guide:string};Returns:undefined};
       rpms_replay: { Args:{actor:string;action:string;p:Record<string,unknown>}; Returns:{id:string;path?:string}|null };
       rpms_reference: { Args:{actor:string;action:string;p:Record<string,unknown>}; Returns:{id:string;filename:string;size:number;path:string;sealed_path:string|null;state:string;owner_id:string} };

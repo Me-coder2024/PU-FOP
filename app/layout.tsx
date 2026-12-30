@@ -51,7 +51,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="font-sans antialiased bg-white text-slate-900">
+      <body suppressHydrationWarning className="font-sans antialiased bg-white text-slate-900">
         <AuthProviders><ToastProvider>{children}</ToastProvider></AuthProviders>
       </body>
     </html>

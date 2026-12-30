@@ -50,6 +50,9 @@ async function syncFirebaseUser(
   });
 
   if (!syncRes.ok) {
+    if (syncRes.status === 403) {
+      await firebaseSignOut(auth).catch(() => {});
+    }
     const contentType = syncRes.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       const errData = await syncRes.json();
