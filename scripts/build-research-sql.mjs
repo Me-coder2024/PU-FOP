@@ -9,6 +9,7 @@ const migrations = [
  'migration_rpms.sql',
  '../supabase/migrations/20261124043858_faculty_wide_research_access.sql',
  '../supabase/migrations/20261124051146_assignment_audiences_and_finalized_ppt.sql',
+ '../supabase/migrations/20261230045055_institute_wide_guides.sql',
 ];
 const output = [
  '-- PU-FOP research tracking: fresh installation bundle. Run ONCE.\n',

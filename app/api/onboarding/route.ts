@@ -97,20 +97,9 @@ export async function POST(request: Request) {
       updated_at: new Date().toISOString(),
     };
 
-    let updateError: { message: string } | null = null;
-
-    // First attempt: with guide_id
-    const { error: err1 } = await supabaseAdmin
+    const { error: updateError } = await supabaseAdmin
       .from('profiles')
       .upsert({ ...updatePayload, guide_id: guideId }, { onConflict: 'id' });
-
-    if (err1) {
-      console.warn('[Onboarding] Upsert with guide_id failed, retrying without guide_id:', err1.message);
-      const { error: err2 } = await supabaseAdmin
-        .from('profiles')
-        .upsert(updatePayload, { onConflict: 'id' });
-      updateError = err2;
-    }
 
     if (updateError) {
       console.error('[Onboarding] Profile update failed:', updateError.message);

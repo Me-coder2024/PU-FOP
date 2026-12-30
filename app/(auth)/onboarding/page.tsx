@@ -42,23 +42,13 @@ export default function OnboardingPage() {
         .maybeSingle();
       if (data?.university_id) {
         window.location.href = '/dashboard';
+      } else {
+        setFullName(previous => previous || user.displayName || '');
+        setUniversityId(previous => previous || user.email?.split('@')[0] || '');
       }
     }
     checkExistingProfile();
   }, [user, supabase]);
-
-  // Pre-fill name and email prefix on load
-  useEffect(() => {
-    if (user) {
-      if (user.displayName) {
-        setFullName(user.displayName);
-      }
-      if (user.email) {
-        const prefix = user.email.split('@')[0];
-        setUniversityId(prefix);
-      }
-    }
-  }, [user]);
 
   // Load institutes and departments on mount
   useEffect(() => {
@@ -80,46 +70,38 @@ export default function OnboardingPage() {
   }, [departments, selectedInstitute]);
 
   // Load guides filtered by selected institute
+  const [pendingGuides, setPendingGuides] = useState<string[]>([]);
+  const [guideStatus, setGuideStatus] = useState('');
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (!selectedInstitute) {
-      setGuides([]);
-      setSelectedGuide('');
-      setSelectedDepartment('');
-      return;
-    }
-
-    // Reset selected department when institute changes
-    setSelectedDepartment('');
-
+    if (!selectedInstitute || !selectedDepartment) return;
+    const controller = new AbortController();
     async function loadGuides() {
       try {
-        const res = await fetch(`/api/guides?institute_id=${selectedInstitute}`);
-        if (!res.ok) throw new Error('Failed to load guides');
+        const params = new URLSearchParams({institute_id: selectedInstitute, department_id: selectedDepartment});
+        const res = await fetch(`/api/guides?${params}`, {
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+        });
+        if (!res.ok) throw new Error();
         const data = await res.json();
-        let loadedGuides = data.guides || [];
-        // If no guides explicitly found for this institute, fall back to all guides
-        if (loadedGuides.length === 0) {
-          const fallbackRes = await fetch('/api/guides');
-          if (fallbackRes.ok) {
-            const fallbackData = await fallbackRes.json();
-            loadedGuides = fallbackData.guides || [];
-          }
-        }
-        setGuides(loadedGuides);
-      } catch (err) {
-        console.error('Error loading guides via API:', err);
-        const { data: guideData } = await supabase
-          .from('profiles')
-          .select('id, full_name, email')
-          .eq('role', 'guide')
-          .order('full_name');
-        setGuides((guideData as unknown as { id: string; full_name: string | null; email: string }[]) || []);
+        if (controller.signal.aborted) return;
+        setGuides(data.guides);
+        setPendingGuides(data.pending || []);
+        setGuideStatus('');
+      } catch {
+        if (!controller.signal.aborted) setGuideStatus('Could not load guides. Please refresh the list.');
       }
-      setSelectedGuide('');
     }
-    loadGuides();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedInstitute]);
+    void loadGuides();
+    return () => controller.abort();
+  }, [selectedInstitute, selectedDepartment, refresh]);
+
+  function resetGuides() {
+    setSelectedGuide('');
+    setGuides([]);
+    setPendingGuides([]);
+    setGuideStatus('Loading guides…');
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,7 +237,7 @@ export default function OnboardingPage() {
               <select
                 id="profile-institute"
                 value={selectedInstitute}
-                onChange={(e) => setSelectedInstitute(e.target.value)}
+                onChange={(e) => {setSelectedInstitute(e.target.value); setSelectedDepartment(''); resetGuides();}}
                 className="w-full px-4 py-3 bg-white rounded-lg text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-white/50 transition-all appearance-none cursor-pointer"
               >
                 <option value="">Select Institute</option>
@@ -276,7 +258,7 @@ export default function OnboardingPage() {
               <select
                 id="profile-department"
                 value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
+                onChange={(e) => {setSelectedDepartment(e.target.value); resetGuides();}}
                 disabled={!selectedInstitute}
                 className="w-full px-4 py-3 bg-white rounded-lg text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-white/50 transition-all appearance-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
@@ -305,14 +287,14 @@ export default function OnboardingPage() {
                 id="profile-guide"
                 value={selectedGuide}
                 onChange={(e) => setSelectedGuide(e.target.value)}
-                disabled={!selectedInstitute}
+                disabled={!selectedDepartment}
                 className="w-full px-4 py-3 bg-white rounded-lg text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-white/50 transition-all appearance-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="">
-                  {!selectedInstitute
-                    ? '← Select Institute first'
-                    : guides.length === 0
-                      ? 'No guides available for this institute'
+                  {!selectedDepartment
+                    ? 'Select department first'
+                    : guideStatus ? guideStatus : guides.length === 0
+                      ? 'No guides available for this department'
                       : 'Select Guide'}
                 </option>
                 {guides.map((g) => (
@@ -320,11 +302,13 @@ export default function OnboardingPage() {
                     {g.full_name ? `${g.full_name} (${g.email})` : g.email}
                   </option>
                 ))}
+              {pendingGuides.map((label, i) => <option disabled key={i} value="">{label}</option>)}
               </select>
               <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </div>
+            {selectedDepartment && <button type="button" className="mt-2 text-sm underline" onClick={() => {resetGuides(); setRefresh(n => n + 1);}}>Refresh guide list</button>}
           </div>
 
           <button
