@@ -177,6 +177,7 @@ export const LEGACY_FORM_DEPARTMENTS = [
 export const DYNAMIC_FORM_DEPARTMENTS = [
   'REGULATORY AFFAIRS',
   'PHARMACOLOGY',
+  'PHYTOPHARMACY&MEDICINE',
   'PHARMACEUTICAL CHEMISTRY',
   'CHEMISTRY',
   'QUALITY ASSURANCE',
@@ -197,7 +198,7 @@ export function isLegacyFormDepartment(departmentName: string | null | undefined
  */
 export function isDynamicFormDepartment(departmentName: string | null | undefined): boolean {
   if (isPilotDepartment(departmentName)) return pilotDepartmentsEnabled();
-  return ['REGULATORY AFFAIRS', 'PHARMACOLOGY', 'PHARMACEUTICAL CHEMISTRY', 'QUALITY ASSURANCE'].includes(resolveDepartment(departmentName) || '');
+  return DYNAMIC_FORM_DEPARTMENTS.includes(resolveDepartment(departmentName) || '');
 }
 
 /**

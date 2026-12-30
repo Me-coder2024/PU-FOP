@@ -74,3 +74,17 @@ test('renamed files, truncated ZIPs, macros, unsafe paths and duplicate entries 
  for(const file of [Buffer.from('not a powerpoint'),zip(core).subarray(0,50),zip([['x','x']]),zip([...core,['ppt/vbaProject.bin','macro']]),zip([...core,['../evil','bad']]),zip([...core,core[0]])]) assert.throws(()=>verifyPptx(file));
 });
 test('XML external entity declarations are rejected',()=>assert.throws(()=>verifyPptx(zip([core[0],['ppt/presentation.xml','<!DOCTYPE x><presentation/>'],core[2]]))));
+
+test('Phytopharmacy uses the live Pharmacology form and required fields with its own department identity', () => {
+ const forms = load('lib/config/scoring-criteria.ts');
+ for (const name of ['Phytopharmacy&medicine', 'Phytopharmacy & Medicine', 'Phytopharmacy and Phytomedicine']) {
+  const key = resolveDepartment(name);
+  assert.equal(key, 'PHYTOPHARMACY&MEDICINE');
+  assert.equal(forms.isComingSoonDepartment(name), false);
+  assert.equal(forms.isDynamicFormDepartment(name), true);
+  assert.equal(DEPARTMENT_SCHEMAS[key], DEPARTMENT_SCHEMAS.PHARMACOLOGY);
+  const missing = validateDepartmentFields(key, {});
+  assert.ok(missing.length);
+  assert.deepEqual(missing, validateDepartmentFields('PHARMACOLOGY', {}));
+ }
+});
